@@ -322,6 +322,50 @@ async fn the_sync_read_says_what_waits_and_what_failed_in_the_hour() {
     assert_eq!(lines(&seen).len(), 5);
 }
 
+#[tokio::test]
+async fn a_replication_given_the_replicas_root_keys_signs_with_its_own_admin_user() {
+    use contracts::lake_admin::{headers, paths};
+    use lake_rustfs_admin::{own_admin, routes::REPLICA_ROOT_KEYS};
+    const ROOT_SECRET: &str = "the-replicas-root-secret-0123456789";
+    let root = Credentials {
+        access_key: "qdreplicaroot".into(),
+        secret_key: ROOT_SECRET.into(),
+    };
+    let admin = own_admin::derive(&root);
+    let arn: &'static str = Box::leak(format!("\"{ARN}\"").into_boxed_str());
+    let (port, seen) = gate(vec![OK, OK, OK, OK, OK, ("200 OK", arn), OK]);
+    let core = served(port).await;
+    let with = [
+        (headers::ADMIN_KEYS, headers::encode(&keys(SOURCE_SECRET))),
+        (REPLICA_ROOT_KEYS, headers::encode(&root)),
+    ];
+    let target = serde_json::json!({"endpoint": "127.0.0.1"});
+    let path = paths::replication(W);
+    let (status, body) = core.call_with("PUT", &path, Some(&target), &with).await;
+    assert_eq!(
+        (status, body),
+        (200, serde_json::json!({"state": "configured"}))
+    );
+    let seen = seen.lock().unwrap().clone();
+    let replica_signed = format!("credential={}/", own_admin::ACCESS_KEY);
+    for i in [1, 2] {
+        assert!(seen[i].head.contains(&replica_signed), "{}", seen[i].line);
+    }
+    let remote: serde_json::Value = serde_json::from_str(&seen[5].body).unwrap();
+    assert_eq!(remote["credentials"]["accessKey"], own_admin::ACCESS_KEY);
+    assert_eq!(
+        remote["credentials"]["secretKey"],
+        admin.secret_key.as_str()
+    );
+    for s in &seen {
+        assert!(!s.head.contains(ROOT_SECRET) && !s.body.contains(ROOT_SECRET));
+        assert!(
+            !s.head.contains("credential=qdreplicaroot/"),
+            "root signs nothing"
+        );
+    }
+}
+
 const GIVEN_ACCESS: &str = "Ab-_0123456789abcdefgh";
 const GIVEN_SECRET: &str = "the-secret-the-agent-generated-for-the-engine";
 
