@@ -88,6 +88,12 @@ menu:
     lang:
       storage: { i18n_redirected: "{lang}", lang: "{lang}" }
       reload: true
+    # Its top bar carries the shell's avatar; the console's own account
+    # control (the bar's last item) is hidden.
+    bar:
+      selector: "header:not(.page-header)"
+      hide: ["header:not(.page-header) > :last-child"]
+      room: 10
 
 # RustFS, its gate and the adapter run as uid 10001: on a lake machine the
 # node agent gives this module's copy of the machine's certificate to it
