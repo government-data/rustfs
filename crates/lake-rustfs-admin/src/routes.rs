@@ -26,7 +26,14 @@ use contracts::LakeGrant;
 
 use crate::rustfs::Rustfs;
 use crate::tls::Peer;
-use crate::{credentials, health, policy, replication, store, warehouse};
+use crate::{credentials, health, own_admin, policy, replication, store, warehouse};
+
+/// The replica's root keys, for `PUT /warehouses/{name}/replication`
+/// (core decision 0078, amendment of 2026-12-01): the adapter derives the
+/// replica's own admin user from them ([`own_admin::derive`]) and keeps
+/// nothing. Its value is as [`headers::encode`] writes it. Named here until
+/// the pinned `contracts` has `headers::REPLICA_ROOT_KEYS`.
+pub const REPLICA_ROOT_KEYS: &str = "x-lake-replica-root-keys";
 
 /// The only role whose certificate is answered: the core server's (0066).
 pub const CALLER_ROLE: &str = "app";
@@ -170,10 +177,20 @@ async fn replicate(
     checked(&name, &what)?;
     let target: wire::ReplicaTarget = body(&bytes, &what)?;
     let source = admin(&lake, &map, &what).await?;
-    let replica = needed(&map, headers::REPLICA_KEYS, &what)?;
+    let replica = replica_admin(&map, &what)?;
     let outcome = replication::configure(&lake, &name, &target, &source, &replica).await;
     let unknown = || Error::new(ErrorCode::Unknown, format!("{what}: no such warehouse"));
     outcome.state().map(Json).ok_or_else(unknown)
+}
+
+/// The replica's admin keys: those in their header if it came, else its own
+/// admin user's, derived from the replica's root keys in theirs, else `400`.
+fn replica_admin(map: &HeaderMap, what: &str) -> Result<Credentials, Error> {
+    if let Some(keys) = keys(map, headers::REPLICA_KEYS, what)? {
+        return Ok(keys);
+    }
+    let root = needed(map, REPLICA_ROOT_KEYS, what)?;
+    Ok(own_admin::derive(&root))
 }
 
 /// How far behind the warehouse's replication is; changes nothing.
