@@ -76,6 +76,15 @@ menu:
   label: { en: Lake console, es: Consola del lago }
   path: { en: /rustfs/console/, es: /rustfs/console/ }
   requires: lake-rustfs:UseConsole
+  # It follows the shell's theme and language (core decision 0094): the
+  # console reads next-themes' key live, and its language at start.
+  frame:
+    theme:
+      storage: { active_theme: "{theme}" }
+      reload: false
+    lang:
+      storage: { i18n_redirected: "{lang}", lang: "{lang}" }
+      reload: true
 
 # RustFS, its gate and the adapter run as uid 10001: on a lake machine the
 # node agent gives this module's copy of the machine's certificate to it
