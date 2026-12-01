@@ -122,7 +122,7 @@ jobs:
           echo "lake-rustfs-$version.tar.gz: $one and $two"
           test "$one" = "$two"
           test "$(tar -tzf "$RUNNER_TEMP/one/lake-rustfs-$version.tar.gz" | grep -v '/$' | sort | tr '\n' ' ')" \
-            = "./compose.yml ./compose/lake-gate.sh ./compose/rustfs-drives.sh ./compose/rustfs-tls.sh ./module.yaml "
+            = "./compose.yml ./compose/lake-gate.sh ./compose/rustfs-drives.sh ./compose/rustfs-tls.sh ./icon-LICENSE.txt ./icon.svg ./module.yaml "
           if tar -tvzf "$RUNNER_TEMP/one/lake-rustfs-$version.tar.gz" | grep '\.sh$' | grep -qv '^-rwxr-xr-x'; then
             echo "an entrypoint is not executable"; exit 1
           fi

@@ -56,6 +56,7 @@ fn whoever_may_use_the_console_sees_it_and_gets_rustfs_s_own_policies() {
     let menu = m.menu.clone().unwrap();
     assert_eq!(menu.requires.as_deref(), Some("lake-rustfs:UseConsole"));
     assert_eq!(menu.paths(m.route.as_ref().unwrap()).en, "/rustfs/console/");
+    assert_eq!(menu.icon.as_deref(), Some("icon.svg"));
     let people = m.oidc.as_ref().unwrap().people.as_ref().unwrap();
     assert_eq!(
         people.redirect_paths,

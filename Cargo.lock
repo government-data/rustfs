@@ -2135,7 +2135,7 @@ dependencies = [
 [[package]]
 name = "module-manifest"
 version = "0.1.0"
-source = "git+https://github.com/government-data/sdk?rev=d9424714198d7131b0276a167d2ceadb9b79b6a5#d9424714198d7131b0276a167d2ceadb9b79b6a5"
+source = "git+https://github.com/government-data/sdk?rev=47d56b817b43170096078875653ca6543afc4f30#47d56b817b43170096078875653ca6543afc4f30"
 dependencies = [
  "semver",
  "serde",
