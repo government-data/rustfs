@@ -55,7 +55,10 @@ fn whoever_may_use_the_console_sees_it_and_gets_rustfs_s_own_policies() {
     let m = manifest();
     let menu = m.menu.clone().unwrap();
     assert_eq!(menu.requires.as_deref(), Some("lake-rustfs:UseConsole"));
-    assert_eq!(menu.paths(m.route.as_ref().unwrap()).en, "/rustfs/console/");
+    let paths = menu.paths(m.route.as_ref().unwrap());
+    // The entry starts the sign-in with Quality Data, in both languages.
+    assert_eq!(paths.en, "/rustfs/admin/v3/oidc/authorize/default");
+    assert_eq!(paths.es, paths.en);
     let people = m.oidc.as_ref().unwrap().people.as_ref().unwrap();
     assert_eq!(
         people.redirect_paths,

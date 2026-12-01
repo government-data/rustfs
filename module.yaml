@@ -71,10 +71,16 @@ permissions:
       actions: [lake-rustfs:UseConsole, lake-rustfs:Administer]
 
 # Seen in the apps menu by whoever may use the console (it hides the link
-# only; RustFS's policies decide what a person may do).
+# only; RustFS's policies decide what a person may do). The entry starts
+# the sign-in with Quality Data: RustFS 1.0.5's console never starts it by
+# itself (its login page shows a "Login with Quality Data" button), and its
+# authorize endpoint, after the core's sign-in, lands on the console signed
+# in.
 menu:
   label: { en: Lake console, es: Consola del lago }
-  path: { en: /rustfs/console/, es: /rustfs/console/ }
+  path:
+    en: /rustfs/admin/v3/oidc/authorize/default
+    es: /rustfs/admin/v3/oidc/authorize/default
   requires: lake-rustfs:UseConsole
 
 # RustFS, its gate and the adapter run as uid 10001: on a lake machine the
