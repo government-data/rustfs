@@ -111,7 +111,7 @@ for lake in main replica; do
   expect "(own, $lake) set-user-or-group-policy" 200 "$(as "$lake" root PUT '/rustfs/admin/v3/set-user-or-group-policy?policyName=qd-lake-admin&userOrGroup=qd-lake-admin&isGroup=false')"
 done
 
-W=qd-tenant-00000000000000000000000000000001
+W=qd-lake
 XMLNS=http://s3.amazonaws.com/doc/2006-03-01/
 file retention.xml "<ObjectLockConfiguration xmlns=\"$XMLNS\"><ObjectLockEnabled>Enabled</ObjectLockEnabled><Rule><DefaultRetention><Mode>COMPLIANCE</Mode><Days>30</Days></DefaultRetention></Rule></ObjectLockConfiguration>"
 file versioning.xml "<VersioningConfiguration xmlns=\"$XMLNS\"><Status>Enabled</Status></VersioningConfiguration>"

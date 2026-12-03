@@ -4,7 +4,7 @@
 # 0091): every call signed with the lake's admin user's keys, never root.
 #
 # The query engine's user:
-#   (admin)  the admin user (the core's admin policy: s3:* on qd-tenant-*,
+#   (admin)  the admin user (the core's admin policy: s3:* on qd-lake,
 #            admin:*) may add a canned policy, a user and attach the policy;
 #   (again)  the same three calls a second time answer 200 and change
 #            nothing: the user still works with the same keys;
@@ -12,7 +12,7 @@
 #            the new secret works, the old one is refused;
 #   (set)    set-user-or-group-policy replaces a broader policy attached
 #            before, it does not add to it;
-#   (inside) with the user's keys, in a warehouse (qd-tenant-*): list, put,
+#   (inside) with the user's keys, in the warehouse (qd-lake): list, put,
 #            get, delete an object; the catalog: a namespace made, a table
 #            made, listed, loaded and dropped, the namespace dropped;
 #   (outside) refused: an object in a bucket that is not a warehouse,
@@ -96,7 +96,7 @@ json() {
 }
 
 # The lake's admin user, made by root, as the core's admin-user.sh does.
-json admin_policy '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::qd-tenant-*","arn:aws:s3:::qd-tenant-*/*"]},{"Effect":"Allow","Action":["admin:*"],"Resource":["arn:aws:s3:::*"]}]}'
+json admin_policy '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]},{"Effect":"Allow","Action":["admin:*"],"Resource":["arn:aws:s3:::*"]}]}'
 ADMIN_SECRET=$(openssl rand -hex 24)
 json admin_user "{\"secretKey\":\"$ADMIN_SECRET\",\"status\":\"enabled\"}"
 as root PUT '/rustfs/admin/v3/add-canned-policy?name=qd-platform-admin' "$D/admin_policy.json" >/dev/null
@@ -104,7 +104,7 @@ as root PUT '/rustfs/admin/v3/add-user?accessKey=qd-platform-admin' "$D/admin_us
 expect "the admin user" 200 "$(as root PUT '/rustfs/admin/v3/set-user-or-group-policy?policyName=qd-platform-admin&userOrGroup=qd-platform-admin&isGroup=false')"
 cfg admin qd-platform-admin "$ADMIN_SECRET"
 
-W=qd-tenant-00000000000000000000000000000001
+W=qd-lake
 for b in "$W" qd-verify-other; do
   as root PUT "/$b" >/dev/null
   as root PUT "/iceberg/v1/buckets/$b" >/dev/null
@@ -160,7 +160,7 @@ case "$code" in 200 | 204) ok "(inside) the namespace dropped ($code)" ;; *) ko 
 
 # (outside)
 expect "(outside) an object in another bucket" 403 "$(as qe PUT '/qd-verify-other/x.txt' "$D/obj")"
-expect "(outside) a new bucket" 403 "$(as qe PUT '/qd-tenant-made-by-the-engine')"
+expect "(outside) a new bucket" 403 "$(as qe PUT '/qd-made-by-the-engine')"
 expect "(outside) another bucket's catalog" 403 "$(as qe POST '/iceberg/v1/qd-verify-other/namespaces' "$D/ns.json")"
 expect "(outside) admin info" 403 "$(as qe GET '/rustfs/admin/v3/info')"
 expect "(outside) admin list-users" 403 "$(as qe GET '/rustfs/admin/v3/list-users')"

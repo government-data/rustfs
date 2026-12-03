@@ -117,7 +117,7 @@ async fn only_a_store_bucket_is_served_and_without_keys_or_root_nothing_is_asked
     let core = served(port, false).await;
     let rules = serde_json::json!({});
     let (status, body) = core
-        .call("PUT", &paths::store("qd-tenant-a"), Some(&rules))
+        .call("PUT", &paths::store("qd-lake"), Some(&rules))
         .await;
     assert_eq!((status, body["code"].clone()), (400, "invalid".into()));
     let (status, body) = core.call("PUT", &paths::store(BUCKET), Some(&rules)).await;
@@ -186,7 +186,7 @@ async fn a_store_user_for_another_bucket_or_with_the_admins_key_is_refused() {
     let admin = [(headers::ADMIN_KEYS, headers::encode(&admin()))];
     let path = paths::store_credentials();
     for (bucket, access) in [
-        ("qd-tenant-a", "Ab-_store0123456789"),
+        ("qd-lake", "Ab-_store0123456789"),
         (BUCKET, "qd-platform-admin"),
     ] {
         let request = serde_json::json!({

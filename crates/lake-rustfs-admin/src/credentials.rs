@@ -8,8 +8,8 @@
 //! for it, never root, and none of them is logged.
 //!
 //! Each kind's user gets its canned policy ([`User`]): the objects and the
-//! catalog of the installation's warehouses (`qd-tenant-*`) and nothing
-//! else; no bucket made, no admin API. Verified with RustFS 1.0.5
+//! catalog of the installation's warehouse (`qd-lake`, core decision
+//! 0101) and nothing else; no bucket made, no admin API. Verified with RustFS 1.0.5
 //! (`tools/verify/rustfs_lake_users.sh`): the admin user may make the
 //! three, each answers 200 again on a second run; `add-user` with another
 //! secret for the same access key takes it and refuses the old one;
@@ -25,14 +25,14 @@ use crate::rustfs::{call, code, Answer, Rustfs};
 /// What a query engine may do: read and write objects, and use the
 /// catalog, in the installation's warehouses alone. One line, as
 /// `tools/verify/rustfs_lake_users.sh` reads it.
-pub const QUERY_ENGINE_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::qd-tenant-*","arn:aws:s3:::qd-tenant-*/*"]},{"Effect":"Allow","Action":["admin:GetTableCatalog","admin:GetTableBucket","admin:GetTableNamespace","admin:SetTableNamespace","admin:UpdateTableNamespaceProperties","admin:DeleteTableNamespace","admin:GetTable","admin:GetTableMetadata","admin:GetTableMetadataLocation","admin:CreateTable","admin:CommitTable","admin:SetTableMetadata","admin:SetTableMetadataLocation","admin:RegisterTable","admin:DeleteTable"],"Resource":["arn:aws:s3:::qd-tenant-*","arn:aws:s3:::qd-tenant-*/*"]}]}"#;
+pub const QUERY_ENGINE_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]},{"Effect":"Allow","Action":["admin:GetTableCatalog","admin:GetTableBucket","admin:GetTableNamespace","admin:SetTableNamespace","admin:UpdateTableNamespaceProperties","admin:DeleteTableNamespace","admin:GetTable","admin:GetTableMetadata","admin:GetTableMetadataLocation","admin:CreateTable","admin:CommitTable","admin:SetTableMetadata","admin:SetTableMetadataLocation","admin:RegisterTable","admin:DeleteTable"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]}]}"#;
 
 /// The STS issuer's ceiling (decision 0030; the core's
 /// `infra/rustfs/issuer/policy.json`, moved here by decision 0078): every
 /// job's session policy narrows it, so it holds what any grant may ask
 /// (`crate::policy`) in the warehouses, and nothing else. One line, as
 /// `tools/verify/rustfs_lake_users.sh` reads it.
-pub const STS_ISSUER_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::qd-tenant-*","arn:aws:s3:::qd-tenant-*/*"]},{"Effect":"Allow","Action":["admin:GetTableCatalog","admin:GetTableBucket","admin:GetTableNamespace","admin:SetTableNamespace","admin:GetTable","admin:GetTableMetadata","admin:GetTableMetadataLocation","admin:CreateTable","admin:CommitTable","admin:SetTableMetadata","admin:SetTableMetadataLocation","admin:DeleteTable","admin:DeleteTableNamespace"],"Resource":["arn:aws:s3:::qd-tenant-*","arn:aws:s3:::qd-tenant-*/*"]}]}"#;
+pub const STS_ISSUER_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]},{"Effect":"Allow","Action":["admin:GetTableCatalog","admin:GetTableBucket","admin:GetTableNamespace","admin:SetTableNamespace","admin:GetTable","admin:GetTableMetadata","admin:GetTableMetadataLocation","admin:CreateTable","admin:CommitTable","admin:SetTableMetadata","admin:SetTableMetadataLocation","admin:DeleteTable","admin:DeleteTableNamespace"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]}]}"#;
 
 /// A kind of user whose keys are given: its canned policy's name and text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,7 +184,7 @@ mod tests {
             assert_eq!(statement["Effect"], "Allow");
             assert_eq!(
                 statement["Resource"],
-                json!(["arn:aws:s3:::qd-tenant-*", "arn:aws:s3:::qd-tenant-*/*"])
+                json!(["arn:aws:s3:::qd-lake", "arn:aws:s3:::qd-lake/*"])
             );
             for action in statement["Action"].as_array().unwrap() {
                 let action = action.as_str().unwrap();

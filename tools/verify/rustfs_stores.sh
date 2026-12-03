@@ -5,7 +5,7 @@
 #
 #   (own)      root makes the admin user qd-lake-admin with ADMIN_POLICY;
 #              the same three calls again answer 200;
-#   (scope)    the admin user makes a warehouse (qd-tenant-*) and a store
+#   (scope)    the admin user makes a warehouse (qd-lake) and a store
 #              (qd-store-*) bucket, and is refused any other bucket;
 #   (store)    the store's bucket, its versioning and its lifecycle (noncurrent
 #              versions expire after 1 day) answer 200, and 200 again; the
@@ -101,7 +101,7 @@ cfg admin qd-lake-admin "$ADMIN_SECRET"
 # (scope)
 S=qd-store-observability-logs
 OTHER=qd-store-observability-metrics
-W=qd-tenant-00000000000000000000000000000001
+W=qd-lake
 expect "(scope) a warehouse bucket" 200 "$(as admin PUT "/$W")"
 expect "(scope) another store's bucket" 200 "$(as admin PUT "/$OTHER")"
 expect "(scope) a bucket outside both refused" 403 "$(as admin PUT '/qd-verify-other')"
