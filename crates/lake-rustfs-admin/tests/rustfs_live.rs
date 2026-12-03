@@ -88,7 +88,7 @@ async fn the_adapter_configures_a_warehouses_replication() {
     let outcome = replication::configure(&lake, &warehouse, &target, &main, &replica).await;
     println!("configured: {outcome:?}");
     assert_eq!(outcome, Outcome::Configured);
-    let missing = "qd-tenant-0000000000000000000000000000ffff";
+    let missing = "qd-unknown";
     let outcome = replication::configure(&lake, missing, &target, &main, &replica).await;
     println!("a warehouse the main lake does not have: {outcome:?}");
     assert_eq!(outcome, Outcome::NoWarehouse);

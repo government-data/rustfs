@@ -21,10 +21,10 @@ use crate::rustfs::Rustfs;
 pub const ACCESS_KEY: &str = "qd-lake-admin";
 
 /// What the own admin user may do: everything in the warehouses
-/// (`qd-tenant-*`) and the stores (`qd-store-*`), and the admin API (to
+/// (`qd-lake`, core decision 0101) and the stores (`qd-store-*`), and the admin API (to
 /// make users and policies). One line, as `tools/verify/rustfs_stores.sh`
 /// reads it.
-pub const ADMIN_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::qd-tenant-*","arn:aws:s3:::qd-tenant-*/*","arn:aws:s3:::qd-store-*","arn:aws:s3:::qd-store-*/*"]},{"Effect":"Allow","Action":["admin:*"],"Resource":["arn:aws:s3:::*"]}]}"#;
+pub const ADMIN_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*","arn:aws:s3:::qd-store-*","arn:aws:s3:::qd-store-*/*"]},{"Effect":"Allow","Action":["admin:*"],"Resource":["arn:aws:s3:::*"]}]}"#;
 
 /// The own admin user's kind: its canned policy's name and text.
 pub const ADMIN: User = User {
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(s[0]["Action"], serde_json::json!(["s3:*"]));
         for r in s[0]["Resource"].as_array().unwrap() {
             let r = r.as_str().unwrap();
-            assert!(r.contains("qd-tenant-*") || r.contains("qd-store-*"), "{r}");
+            assert!(r.contains(":::qd-lake") || r.contains("qd-store-*"), "{r}");
         }
         assert_eq!(s[1]["Action"], serde_json::json!(["admin:*"]));
     }

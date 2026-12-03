@@ -55,7 +55,7 @@ async fn another_role_of_the_ca_is_refused() {
     .await;
     for role in ["worker", "lake", "updater"] {
         let stranger = as_role(&url, &ca, role);
-        admin_wire::refused_by_its_certificate(&stranger, "qd-tenant-a1").await;
+        admin_wire::refused_by_its_certificate(&stranger, "qd-lake").await;
         let (status, _) = stranger.call("GET", &wire::paths::about(), None).await;
         assert_eq!(status, 403, "{role} reads nothing");
     }
@@ -139,13 +139,13 @@ async fn a_grant_is_translated_twice_alike_and_a_bad_one_refused() {
     ))
     .await;
     let core = as_role(&url, &ca, CALLER_ROLE);
-    let grant = serde_json::to_value(contracts::LakeGrant::read_only("qd-tenant-a1")).unwrap();
+    let grant = serde_json::to_value(contracts::LakeGrant::read_only("qd-lake")).unwrap();
     let path = wire::paths::session_policy();
     let first = core.call("POST", &path, Some(&grant)).await;
     assert_eq!(first, core.call("POST", &path, Some(&grant)).await);
     assert_eq!(first.0, 200, "{}", first.1);
     let answer: wire::SessionPolicy = serde_json::from_value(first.1).unwrap();
-    assert!(answer.policy.contains("arn:aws:s3:::qd-tenant-a1/*"));
+    assert!(answer.policy.contains("arn:aws:s3:::qd-lake/*"));
 
     // A body that is no grant is `400 invalid`; the contract suite's error
     // cases, which need a lake, are in `tests/rustfs.rs`.

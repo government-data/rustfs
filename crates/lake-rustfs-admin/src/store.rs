@@ -101,7 +101,7 @@ mod tests {
     fn only_a_store_bucket_is_a_store() {
         assert!(is_store("qd-store-observability-logs"));
         for not in [
-            "qd-tenant-1",
+            "qd-lake",
             "qd-store-",
             "qd-store-x-",
             "qd-store-Logs",
