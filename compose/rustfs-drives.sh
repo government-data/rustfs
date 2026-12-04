@@ -63,6 +63,21 @@ if [ -n "$ISSUER" ] && [ -n "$SECRET_FILE" ] && [ -s "$SECRET_FILE" ]; then
   export RUSTFS_IDENTITY_OPENID_REDIRECT_URI="$ORIGIN/rustfs/admin/v3/oidc/callback/default"
   export RUSTFS_OUTBOUND_ALLOW_ORIGINS="$ORIGIN"
   echo "rustfs-drives: the console signs people in at $ISSUER" >&2
+  # The issuer's certificate may be one the installation's CA signs (no
+  # public one, no ACME): RustFS trusts the system's roots and that CA (the
+  # node agent's copy), so the console's sign-in reaches it either way.
+  CA=${QD_RUSTFS_TLS_SOURCE:-/run/qd-node}/ca.crt
+  ROOTS=${RUSTFS_TLS_PATH:-/run/rustfs-tls}/oidc-roots.pem
+  for f in /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem; do
+    if [ -s "$f" ]; then
+      cat "$f" >"$ROOTS"
+      break
+    fi
+  done
+  if [ -s "$CA" ]; then
+    cat "$CA" >>"$ROOTS"
+    export SSL_CERT_FILE="$ROOTS"
+  fi
 else
   export RUSTFS_IDENTITY_OPENID_ENABLE=off
   echo "rustfs-drives: no OIDC issuer or client secret: the console's sign-in with Quality Data is off" >&2
