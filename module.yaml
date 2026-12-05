@@ -4,6 +4,11 @@
 name: lake-rustfs
 version: 0.8.0
 
+requires:
+  # The core it runs against (sdk decision 0026: every module requires
+  # it; its /v1 API as of 1.4.0).
+  core: ">=1.4.0"
+
 # The capability `lake` and the protocols it promises. The properties are
 # what a consumer reads from the core, never assumes (core decision 0078,
 # point 4, as its step 1 found them on RustFS 1.0.5).
