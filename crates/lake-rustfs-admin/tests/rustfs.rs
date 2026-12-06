@@ -18,8 +18,8 @@ use testkit::tls::TestCa;
 
 const SOURCE_SECRET: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
 const REPLICA_SECRET: &str = "7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b";
-const ARN: &str = "arn:minio:replication:us-east-1:d1:qd-tenant-a";
-const W: &str = "qd-tenant-a";
+const ARN: &str = "arn:minio:replication:us-east-1:d1:qd-lake";
+const W: &str = "qd-lake";
 const OK: (&str, &str) = ("200 OK", "");
 const MISSING: (&str, &str) = ("404 Not Found", "");
 
@@ -161,13 +161,13 @@ async fn every_replication_step_is_signed_by_its_lake_in_order() {
     assert_eq!(
         lines,
         [
-            "head /qd-tenant-a http/1.1",
-            "put /qd-tenant-a http/1.1",
-            "put /qd-tenant-a?object-lock= http/1.1",
-            "put /qd-tenant-a?versioning= http/1.1",
-            "put /qd-tenant-a?lifecycle= http/1.1",
-            "put /rustfs/admin/v3/set-remote-target?bucket=qd-tenant-a http/1.1",
-            "put /qd-tenant-a?replication= http/1.1",
+            "head /qd-lake http/1.1",
+            "put /qd-lake http/1.1",
+            "put /qd-lake?object-lock= http/1.1",
+            "put /qd-lake?versioning= http/1.1",
+            "put /qd-lake?lifecycle= http/1.1",
+            "put /rustfs/admin/v3/set-remote-target?bucket=qd-lake http/1.1",
+            "put /qd-lake?replication= http/1.1",
         ]
     );
     assert!(seen[1]
@@ -312,7 +312,7 @@ async fn the_sync_read_says_what_waits_and_what_failed_in_the_hour() {
     assert_eq!(read, (200, off));
     // The contract suite's error cases: an unknown warehouse is `404
     // unknown`, a body that is no grant `400 invalid`.
-    lake_contract::admin_wire::errors(&core, "qd-tenant-unknown", &with).await;
+    lake_contract::admin_wire::errors(&core, "qd-unknown", &with).await;
     let (status, body) = core.call("GET", &path, None).await;
     assert_eq!(
         (status, body["code"].clone()),
@@ -320,6 +320,50 @@ async fn the_sync_read_says_what_waits_and_what_failed_in_the_hour() {
         "no keys"
     );
     assert_eq!(lines(&seen).len(), 5);
+}
+
+#[tokio::test]
+async fn a_replication_given_the_replicas_root_keys_signs_with_its_own_admin_user() {
+    use contracts::lake_admin::{headers, paths};
+    use lake_rustfs_admin::{own_admin, routes::REPLICA_ROOT_KEYS};
+    const ROOT_SECRET: &str = "the-replicas-root-secret-0123456789";
+    let root = Credentials {
+        access_key: "qdreplicaroot".into(),
+        secret_key: ROOT_SECRET.into(),
+    };
+    let admin = own_admin::derive(&root);
+    let arn: &'static str = Box::leak(format!("\"{ARN}\"").into_boxed_str());
+    let (port, seen) = gate(vec![OK, OK, OK, OK, OK, ("200 OK", arn), OK]);
+    let core = served(port).await;
+    let with = [
+        (headers::ADMIN_KEYS, headers::encode(&keys(SOURCE_SECRET))),
+        (REPLICA_ROOT_KEYS, headers::encode(&root)),
+    ];
+    let target = serde_json::json!({"endpoint": "127.0.0.1"});
+    let path = paths::replication(W);
+    let (status, body) = core.call_with("PUT", &path, Some(&target), &with).await;
+    assert_eq!(
+        (status, body),
+        (200, serde_json::json!({"state": "configured"}))
+    );
+    let seen = seen.lock().unwrap().clone();
+    let replica_signed = format!("credential={}/", own_admin::ACCESS_KEY);
+    for i in [1, 2] {
+        assert!(seen[i].head.contains(&replica_signed), "{}", seen[i].line);
+    }
+    let remote: serde_json::Value = serde_json::from_str(&seen[5].body).unwrap();
+    assert_eq!(remote["credentials"]["accessKey"], own_admin::ACCESS_KEY);
+    assert_eq!(
+        remote["credentials"]["secretKey"],
+        admin.secret_key.as_str()
+    );
+    for s in &seen {
+        assert!(!s.head.contains(ROOT_SECRET) && !s.body.contains(ROOT_SECRET));
+        assert!(
+            !s.head.contains("credential=qdreplicaroot/"),
+            "root signs nothing"
+        );
+    }
 }
 
 const GIVEN_ACCESS: &str = "Ab-_0123456789abcdefgh";

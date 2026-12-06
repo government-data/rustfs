@@ -273,12 +273,11 @@ mod tests {
         assert!(retention_xml().contains("<Mode>COMPLIANCE</Mode><Days>30</Days>"));
         assert!(lifecycle_xml().contains("<NoncurrentDays>7</NoncurrentDays>"));
         assert!(versioning_xml().contains("<Status>Enabled</Status>"));
-        let rule = rule_xml("arn:minio:replication:us-east-1:x:qd-tenant-a");
+        let rule = rule_xml("arn:minio:replication:us-east-1:x:qd-lake");
         assert!(rule.contains("<DeleteMarkerReplication><Status>Disabled</Status>"));
-        assert!(rule.contains("<Role>arn:minio:replication:us-east-1:x:qd-tenant-a</Role>"));
-        assert!(rule.contains(
-            "<Destination><Bucket>arn:minio:replication:us-east-1:x:qd-tenant-a</Bucket>"
-        ));
+        assert!(rule.contains("<Role>arn:minio:replication:us-east-1:x:qd-lake</Role>"));
+        assert!(rule
+            .contains("<Destination><Bucket>arn:minio:replication:us-east-1:x:qd-lake</Bucket>"));
         assert!(rule_xml("a<b&c").contains("<Role>a&lt;b&amp;c</Role>"));
     }
 
@@ -289,7 +288,7 @@ mod tests {
             secret_key: "0".repeat(64),
         };
         let target = |pool: bool| {
-            let body = target_json("qd-tenant-a", &proxy("lake-1", pool), &keys);
+            let body = target_json("qd-lake", &proxy("lake-1", pool), &keys);
             let body: serde_json::Value = serde_json::from_str(&body).unwrap();
             (body["endpoint"].clone(), body["secure"].clone())
         };

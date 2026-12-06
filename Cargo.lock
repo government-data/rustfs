@@ -2135,11 +2135,12 @@ dependencies = [
 [[package]]
 name = "module-manifest"
 version = "0.1.0"
-source = "git+https://github.com/government-data/sdk?rev=47d56b817b43170096078875653ca6543afc4f30#47d56b817b43170096078875653ca6543afc4f30"
+source = "git+https://github.com/government-data/sdk?rev=3a69e079a993fad0aa2557aed02d6db6d14df9ea#3a69e079a993fad0aa2557aed02d6db6d14df9ea"
 dependencies = [
  "semver",
  "serde",
  "serde-saphyr",
+ "serde_ignored",
  "serde_json",
  "thiserror",
 ]
@@ -3152,6 +3153,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "serde_ignored"
+version = "0.1.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "115dffd5f3853e06e746965a20dcbae6ee747ae30b543d91b0e089668bb07798"
+dependencies = [
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
