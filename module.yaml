@@ -76,6 +76,9 @@ menu:
   label: { en: Lake console, es: Consola del lago }
   path: { en: /rustfs/console/, es: /rustfs/console/ }
   requires: lake-rustfs:UseConsole
+  # A file of this package, drawn by the core's menu (lucide, see
+  # icon-LICENSE.txt).
+  icon: icon.svg
 
 # RustFS, its gate and the adapter run as uid 10001: on a lake machine the
 # node agent gives this module's copy of the machine's certificate to it
