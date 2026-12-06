@@ -147,6 +147,9 @@ services:
       # The console's credentials last as long as the core's session at most
       # (its absolute ceiling, 12 h), not RustFS's default hour: an open frame
       # otherwise shows "session expired" while the shell is still signed in.
+      # They stop before that when their person does: the gate's check (the
+      # core) refuses them once the person is signed out of the core or no
+      # longer holds what they carry (lake-gate.sh, X-Qd-People-Client).
       RUSTFS_CONSOLE_OIDC_SESSION_DURATION: ${RUSTFS_CONSOLE_OIDC_SESSION_DURATION:-43200}
       # RustFS's own policies, by the actions the person holds (module.yaml's
       # role claim).
