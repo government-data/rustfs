@@ -12,7 +12,12 @@
 #     /api/internal/machines/lake/check on the application's entry point
 #     of the gates), presenting the same machine certificate, with the
 #     machine at the door named in X-Forwarded-Tls-Client-Cert-Info
-#     (subject and serial), which Traefik writes over whatever came;
+#     (subject and serial), which Traefik writes over whatever came, and
+#     its people client (the console's, QD_GATE_PEOPLE_CLIENT) in
+#     X-Qd-People-Client, written over whatever came too: a request with the
+#     console's credentials (a session token made from a person's sign-in)
+#     passes only while that person is signed in to the core and holds
+#     what it carries;
 #   - one exception, by host name (SNI): `admin.<QD_MACHINE_NAME>` is
 #     passed through as TCP, never terminated, to the lake admin adapter
 #     (QD_GATE_ADMIN_UPSTREAM), which does its own mTLS with the caller's
@@ -52,6 +57,7 @@ UPSTREAM=${QD_GATE_UPSTREAM:-https://rustfs:9000}
 ADMIN=${QD_GATE_ADMIN_UPSTREAM:-admin:9020}
 CONSOLE=${QD_GATE_CONSOLE_UPSTREAM:-https://rustfs:9001}
 OTLP=${QD_GATE_OTLP_UPSTREAM:-https://host.docker.internal:4318}
+PEOPLE=${QD_GATE_PEOPLE_CLIENT:-lake-rustfs}
 
 log() { echo "lake-gate: $*" >&2; }
 present() { [ -s "$SRC/ca.crt" ] && [ -s "$SRC/machine.pem" ]; }
@@ -80,13 +86,13 @@ http:
       entryPoints: [lake]
       rule: "PathPrefix(\`/\`)"
       tls: {}
-      middlewares: [machine, ask]
+      middlewares: [machine, people, ask]
       service: rustfs
     console:
       entryPoints: [lake]
       rule: "PathPrefix(\`/rustfs/console\`)"
       tls: {}
-      middlewares: [machine, ask]
+      middlewares: [machine, people, ask]
       service: console
     otlp:
       entryPoints: [otlp]
@@ -104,6 +110,10 @@ http:
             organization: true
             organizationalUnit: true
             commonName: true
+    people:
+      headers:
+        customRequestHeaders:
+          X-Qd-People-Client: "$PEOPLE"
     ask:
       forwardAuth:
         address: "$QD_LAKE_CHECK_URL"
