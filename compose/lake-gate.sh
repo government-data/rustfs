@@ -192,4 +192,6 @@ exec traefik --providers.file.directory="$DYN" --providers.file.watch=true \
   --entrypoints.lake.address=:9000 \
   --entrypoints.lake.transport.respondingTimeouts.readTimeout="${QD_GATE_READ_TIMEOUT:-0s}" \
   --entrypoints.otlp.address=:4318 \
-  --log.level="${QD_GATE_LOG_LEVEL:-ERROR}" "$@"
+  --log.level="${QD_GATE_LOG_LEVEL:-ERROR}" --log.format=json \
+  --accesslog=true --accesslog.format=json \
+  --accesslog.filters.statuscodes=400-599 --accesslog.filters.retryattempts=true "$@"
