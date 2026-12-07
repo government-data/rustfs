@@ -88,6 +88,17 @@ http:
       tls: {}
       middlewares: [machine, people, ask]
       service: rustfs
+    # Trino's Iceberg client asks for a view of every table's name before
+    # loading it: a 404 there is its expected answer (sdk decision 0027,
+    # point 5). The same way in, without access log.
+    views:
+      entryPoints: [lake]
+      rule: "(Method(\`GET\`) || Method(\`HEAD\`)) && PathRegexp(\`^/iceberg/v1/[^/]+/namespaces/[^/]+/views/[^/]+\$\`)"
+      tls: {}
+      middlewares: [machine, people, ask]
+      service: rustfs
+      observability:
+        accessLogs: false
     console:
       entryPoints: [lake]
       rule: "PathPrefix(\`/rustfs/console\`)"
@@ -96,7 +107,7 @@ http:
       service: console
     otlp:
       entryPoints: [otlp]
-      # The Host rule picks the TLS options `otlp` for that name: by SNI.
+      # The Host rule picks the TLS options "otlp" for that name: by SNI.
       rule: "Host(\`$QD_MACHINE_NAME\`) && Method(\`POST\`) && Path(\`/v1/metrics\`)"
       tls:
         options: otlp
@@ -192,4 +203,6 @@ exec traefik --providers.file.directory="$DYN" --providers.file.watch=true \
   --entrypoints.lake.address=:9000 \
   --entrypoints.lake.transport.respondingTimeouts.readTimeout="${QD_GATE_READ_TIMEOUT:-0s}" \
   --entrypoints.otlp.address=:4318 \
-  --log.level="${QD_GATE_LOG_LEVEL:-ERROR}" "$@"
+  --log.level="${QD_GATE_LOG_LEVEL:-ERROR}" --log.format=json \
+  --accesslog=true --accesslog.format=json \
+  --accesslog.filters.statuscodes=400-599 --accesslog.filters.retryattempts=true "$@"

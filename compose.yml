@@ -79,7 +79,7 @@
 #                       for one drive)
 #   RUSTFS_BIND (0.0.0.0), RUSTFS_PORT (443)  the gate, the one port
 #   RUSTFS_METRICS (true)  RustFS's OTLP metrics push every 30 s
-#   RUSTFS_MTLS (0), RUSTFS_LOG_LEVEL (warn), LAKE_ADMIN_LOG (info),
+#   RUSTFS_MTLS (0), RUSTFS_LOG_LEVEL (warn,s3s::ops=off), LAKE_ADMIN_LOG (info),
 #   QD_GATE_CHECK_EVERY (30), QD_RUSTFS_TLS_CHECK_EVERY (30), and the
 #   object data cache's RUSTFS_OBJECT_DATA_CACHE_* (core decision 0028).
 name: lake-rustfs
@@ -102,8 +102,14 @@ secrets:
   oidc-people-secret:
     file: ${QD_SECRETS_DIR:?set QD_SECRETS_DIR to the role's secrets}/oidc-people-secret
 
+# Every service logs with Docker's local driver, rotated, read by the
+# observability module's Alloy (sdk decision 0027).
+x-logging: &logging
+  driver: local
+
 services:
   rustfs:
+    logging: *logging
     image: ${IMAGE_RUSTFS:?set IMAGE_RUSTFS to the RustFS image by digest}
     restart: unless-stopped
     # The watcher of rustfs-tls.sh is a child of this init, never of RustFS.
@@ -114,7 +120,13 @@ services:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
       LAKE_DRIVES: ${LAKE_DRIVES:-1}
-      RUSTFS_OBS_LOGGER_LEVEL: ${RUSTFS_LOG_LEVEL:-warn}
+      # To stdout, no file in the container (sdk decision 0027, point 1).
+      # s3s::ops logs every error a route answers, the Iceberg catalog's
+      # expected 404 for a view that is not there included, as ERROR (1200
+      # an hour): the gate's access log keeps the requests that failed.
+      RUSTFS_OBS_LOGGER_LEVEL: ${RUSTFS_LOG_LEVEL:-warn,s3s::ops=off}
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+      RUSTFS_OBS_LOG_STDOUT_ENABLED: "true"
       # Whole objects up to 10 MiB kept in memory, keyed by their version.
       RUSTFS_OBJECT_DATA_CACHE_ENABLE: ${RUSTFS_OBJECT_DATA_CACHE_ENABLE:-true}
       RUSTFS_OBJECT_DATA_CACHE_MODE: ${RUSTFS_OBJECT_DATA_CACHE_MODE:-fill_materialize_enabled}
@@ -174,6 +186,7 @@ services:
       retries: 12
 
   gate:
+    logging: *logging
     image: ${IMAGE_GATE:?set IMAGE_GATE to the gate's image by digest}
     restart: unless-stopped
     init: true
@@ -212,6 +225,7 @@ services:
   # The lake admin adapter. It keeps no data: its only files are the node
   # agent's, read-only; its admin user's keys are derived from the root keys.
   admin:
+    logging: *logging
     image: ${IMAGE_ADMIN:?set IMAGE_ADMIN to the adapter's image by digest}
     restart: unless-stopped
     read_only: true
