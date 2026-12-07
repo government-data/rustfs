@@ -4,3 +4,6 @@
 /docs/
 .env
 .env.*
+
+# Local tool settings (MCP), never the project's.
+.mcp.json
