@@ -218,6 +218,13 @@ services:
       lake:
         aliases: ["${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}"]
       edge: {}
+    healthcheck:
+      # The dynamic file written for the certificate in use, by a live
+      # watcher (compose/lake-gate.sh health, its copy in the tmpfs).
+      test: ["CMD", "sh", "/run/qd-gate/entrypoint.sh", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     depends_on:
       rustfs:
         condition: service_healthy

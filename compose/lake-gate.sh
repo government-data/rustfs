@@ -44,11 +44,26 @@
 # names it and watches that file alone, so when the agent renews
 # `machine.pem` (looked at every QD_GATE_CHECK_EVERY seconds) the file is
 # written again and Traefik takes the certificate without a restart.
+# A write that fails is logged (WARN, with why) and tried again at the next
+# look; only after QD_GATE_FAIL_LIMIT failures in a row does the watcher
+# stop the container (TERM to its init), which Docker starts again: the
+# gate never keeps presenting a renewed-away certificate in silence. A
+# write not done yet, or a watcher gone, makes the container unhealthy
+# (`entrypoint.sh health`, its copy in the tmpfs).
 #
+# Its lines are JSON, as Traefik's (sdk decision 0027): time, level, msg.
 # The watcher is detached (a child of the container's init, `init: true`).
 set -eu
 SRC=${QD_GATE_SOURCE:-/run/qd-node}
 DYN=${QD_GATE_DYNAMIC:-/run/qd-gate}
+
+# `entrypoint.sh health`: the dynamic file written for the certificate in
+# use and the watcher alive.
+if [ "${1:-}" = health ]; then
+  [ ! -e "$DYN/stale" ] || exit 1
+  [ -s "$DYN/watcher.pid" ] && kill -0 "$(cat "$DYN/watcher.pid")" 2>/dev/null || exit 1
+  exit 0
+fi
 EVERY=${QD_GATE_CHECK_EVERY:-30}
 WAIT=${QD_GATE_WAIT:-300}
 : "${QD_LAKE_CHECK_URL:?set QD_LAKE_CHECK_URL to the API's lake check on the gates' entry point}"
@@ -58,15 +73,28 @@ ADMIN=${QD_GATE_ADMIN_UPSTREAM:-admin:9020}
 CONSOLE=${QD_GATE_CONSOLE_UPSTREAM:-https://rustfs:9001}
 OTLP=${QD_GATE_OTLP_UPSTREAM:-https://host.docker.internal:4318}
 PEOPLE=${QD_GATE_PEOPLE_CLIENT:-lake-rustfs}
+LIMIT=${QD_GATE_FAIL_LIMIT:-10}
+STALE=$DYN/stale
+PIDFILE=$DYN/watcher.pid
+# What the watcher stops: the container's init (tests name another).
+STOP=${QD_GATE_STOP_PID:-1}
 
-log() { echo "lake-gate: $*" >&2; }
+# One JSON line on stderr: LEVEL MESSAGE (quotes and backslashes made
+# plain, line breaks spaces).
+log() {
+  level=$1
+  shift
+  msg=$(printf '%s' "$*" | tr '"\\\n\r\t' "''   ")
+  printf '{"time":"%s","level":"%s","component":"lake-gate","msg":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$msg" >&2
+}
 present() { [ -s "$SRC/ca.crt" ] && [ -s "$SRC/machine.pem" ]; }
 # What the agent's files are now. Never printed.
 fingerprint() { cat "$SRC/ca.crt" "$SRC/machine.pem" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 
 # The dynamic file, aside then renamed.
 write() {
-  cat >"$DYN/.gate.yml.new" <<YML
+  cat >"$DYN/.gate.yml.new" <<YML || return 1
 tcp:
   routers:
     admin:
@@ -174,30 +202,48 @@ YML
 }
 
 watch() {
+  set +e
   current=$1
+  failed=0
   while sleep "$EVERY"; do
     present || continue
     now=$(fingerprint)
     [ "$now" = "$current" ] && continue
-    write
-    current=$now
-    log "the renewed certificate is read again"
+    # (`true`, not `:`: a redirection a special builtin cannot make ends the shell.)
+    { true >"$STALE"; } 2>/dev/null
+    if why=$(write 2>&1); then
+      rm -f "$STALE"
+      current=$now
+      failed=0
+      log info "the renewed certificate is read again"
+      continue
+    fi
+    failed=$((failed + 1))
+    log warn "the renewed certificate could not be read again (try $failed of $LIMIT): $why"
+    if [ "$failed" -ge "$LIMIT" ]; then
+      log error "the gate would keep presenting the old certificate: it stops, Docker starts it again"
+      kill -TERM "$STOP"
+      return
+    fi
   done
 }
 
 waited=0
 until present; do
   if [ "$waited" -ge "$WAIT" ]; then
-    log "no ca.crt and machine.pem in $SRC after ${WAIT}s: is the node agent running?"
+    log error "no ca.crt and machine.pem in $SRC after ${WAIT}s: is the node agent running?"
     exit 1
   fi
-  [ "$waited" = 0 ] && log "waiting for the node agent's files in $SRC"
+  [ "$waited" = 0 ] && log info "waiting for the node agent's files in $SRC"
   sleep 2
   waited=$((waited + 2))
 done
 mkdir -p "$DYN"
+rm -f "$STALE"
+cp "$0" "$DYN/entrypoint.sh"
 write
-(watch "$(fingerprint)" &)
+(watch "$(fingerprint)" &
+  echo $! >"$PIDFILE")
 
 exec traefik --providers.file.directory="$DYN" --providers.file.watch=true \
   --entrypoints.lake.address=:9000 \
