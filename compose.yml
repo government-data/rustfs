@@ -79,7 +79,7 @@
 #                       for one drive)
 #   RUSTFS_BIND (0.0.0.0), RUSTFS_PORT (443)  the gate, the one port
 #   RUSTFS_METRICS (true)  RustFS's OTLP metrics push every 30 s
-#   RUSTFS_MTLS (0), RUSTFS_LOG_LEVEL (warn), LAKE_ADMIN_LOG (info),
+#   RUSTFS_MTLS (0), RUSTFS_LOG_LEVEL (warn,s3s::ops=off), LAKE_ADMIN_LOG (info),
 #   QD_GATE_CHECK_EVERY (30), QD_RUSTFS_TLS_CHECK_EVERY (30), and the
 #   object data cache's RUSTFS_OBJECT_DATA_CACHE_* (core decision 0028).
 name: lake-rustfs
@@ -102,8 +102,16 @@ secrets:
   oidc-people-secret:
     file: ${QD_SECRETS_DIR:?set QD_SECRETS_DIR to the role's secrets}/oidc-people-secret
 
+# Every service logs with Docker's local driver, kept to 2 files of
+# 10 MB: only a buffer until the observability module's Alloy ships the
+# lines to Loki (sdk decision 0027).
+x-logging: &logging
+  driver: local
+  options: { max-size: "10m", max-file: "2" }
+
 services:
   rustfs:
+    logging: *logging
     image: ${IMAGE_RUSTFS:?set IMAGE_RUSTFS to the RustFS image by digest}
     restart: unless-stopped
     # The watcher of rustfs-tls.sh is a child of this init, never of RustFS.
@@ -114,7 +122,13 @@ services:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
       LAKE_DRIVES: ${LAKE_DRIVES:-1}
-      RUSTFS_OBS_LOGGER_LEVEL: ${RUSTFS_LOG_LEVEL:-warn}
+      # To stdout, no file in the container (sdk decision 0027, point 1).
+      # s3s::ops logs every error a route answers, the Iceberg catalog's
+      # expected 404 for a view that is not there included, as ERROR (1200
+      # an hour): the gate's access log keeps the requests that failed.
+      RUSTFS_OBS_LOGGER_LEVEL: ${RUSTFS_LOG_LEVEL:-warn,s3s::ops=off}
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+      RUSTFS_OBS_LOG_STDOUT_ENABLED: "true"
       # Whole objects up to 10 MiB kept in memory, keyed by their version.
       RUSTFS_OBJECT_DATA_CACHE_ENABLE: ${RUSTFS_OBJECT_DATA_CACHE_ENABLE:-true}
       RUSTFS_OBJECT_DATA_CACHE_MODE: ${RUSTFS_OBJECT_DATA_CACHE_MODE:-fill_materialize_enabled}
@@ -147,6 +161,9 @@ services:
       # The console's credentials last as long as the core's session at most
       # (its absolute ceiling, 12 h), not RustFS's default hour: an open frame
       # otherwise shows "session expired" while the shell is still signed in.
+      # They stop before that when their person does: the gate's check (the
+      # core) refuses them once the person is signed out of the core or no
+      # longer holds what they carry (lake-gate.sh, X-Qd-People-Client).
       RUSTFS_CONSOLE_OIDC_SESSION_DURATION: ${RUSTFS_CONSOLE_OIDC_SESSION_DURATION:-43200}
       # RustFS's own policies, by the actions the person holds (module.yaml's
       # role claim).
@@ -171,6 +188,7 @@ services:
       retries: 12
 
   gate:
+    logging: *logging
     image: ${IMAGE_GATE:?set IMAGE_GATE to the gate's image by digest}
     restart: unless-stopped
     init: true
@@ -202,6 +220,13 @@ services:
       lake:
         aliases: ["${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}"]
       edge: {}
+    healthcheck:
+      # The dynamic file written for the certificate in use, by a live
+      # watcher (compose/lake-gate.sh health, its copy in the tmpfs).
+      test: ["CMD", "sh", "/run/qd-gate/entrypoint.sh", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     depends_on:
       rustfs:
         condition: service_healthy
@@ -209,6 +234,7 @@ services:
   # The lake admin adapter. It keeps no data: its only files are the node
   # agent's, read-only; its admin user's keys are derived from the root keys.
   admin:
+    logging: *logging
     image: ${IMAGE_ADMIN:?set IMAGE_ADMIN to the adapter's image by digest}
     restart: unless-stopped
     read_only: true

@@ -50,6 +50,11 @@ route: { path: /rustfs, service: gate, port: 443, via: gate, s3: true }
 # Its claim `rustfs_policy` carries RustFS's own policies, by the actions a
 # person holds: RustFS has both before anyone makes a policy
 # (tools/verify/rustfs_console_oidc.sh), so nothing makes RustFS policies.
+# `readonly` reads no object in RustFS 1.0.5 (its `s3:GetObject` on
+# `arn:aws:s3:::*` reaches buckets only, and it has no ListBucket): a reader
+# sees the buckets and nothing in them. On purpose: the lake's data is read
+# through Trino, which filters it per dataset and person; the raw lake would
+# skip that, personal data included.
 auth: oidc
 oidc:
   people:
@@ -64,8 +69,8 @@ permissions:
   actions:
     - name: lake-rustfs:UseConsole
       description:
-        en: Sign in to the lake's console and read the lake
-        es: Entrar en la consola del lago y leer el lago
+        en: Sign in to the lake's console and see its buckets (not their data)
+        es: Entrar en la consola del lago y ver sus buckets (no sus datos)
     - name: lake-rustfs:Administer
       description:
         en: Administer the lake's storage in its console
