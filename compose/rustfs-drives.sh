@@ -35,6 +35,12 @@
 # every node of it is approved: RustFS does not start (a pool forms with
 # all of its nodes at once) and the container waits, healthy, until the
 # core hands the lake's pools with it (`drives.sh health`).
+#
+# QD_LAKE_POOL_REMOVED, from the core, names this machine's pool once it
+# was decommissioned and taken out of the lake (core decision 0108): every
+# object is on the other pools, which no longer name it. RustFS does not
+# start, the container stays healthy, and the machine waits to be retired;
+# its drives keep what RustFS left (nothing of the lake's).
 set -eu
 DRIVES=${LAKE_DRIVES:-1}
 PORT=9000
@@ -108,6 +114,12 @@ pool_pattern() {
   esac
   echo "https://$host:$PORT$(drive_path "$drives")"
 }
+
+if [ -n "${QD_LAKE_POOL_REMOVED:-}" ]; then
+  : >"$WAITING_MARK"
+  echo "rustfs-drives: this machine's pool ${QD_LAKE_POOL_REMOVED} was decommissioned and is out of the lake: RustFS does not start; retire the machine" >&2
+  exec sleep 2147483647
+fi
 
 if [ -n "${QD_LAKE_POOL_WAITING:-}" ]; then
   : >"$WAITING_MARK"

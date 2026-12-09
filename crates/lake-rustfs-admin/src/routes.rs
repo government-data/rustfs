@@ -6,8 +6,10 @@
 //! /credentials/store`, quality-sdk decision 0019). The lake's admin keys
 //! come in their header (`contracts::lake_admin::headers`), held for that
 //! call alone, or are the adapter's own admin user's when the header did
-//! not come; none is logged. The other operations (the managed policies, the other kinds of
-//! credentials and the pools) answer `404 unknown` until their steps.
+//! not come; none is logged. The lake's pools and their decommission are
+//! [`crate::pools`]'s (core decision 0108). The other operations (the
+//! managed policies, the other kinds of credentials, a pool's layout)
+//! answer `404 unknown` until their steps.
 
 use std::sync::Arc;
 
@@ -26,7 +28,9 @@ use contracts::LakeGrant;
 
 use crate::rustfs::Rustfs;
 use crate::tls::Peer;
-use crate::{credentials, health, own_admin, policy, replication, store, warehouse};
+use crate::{
+    credentials, health, own_admin, policy, pool_wire, pools, replication, store, warehouse,
+};
 
 /// The replica's root keys, for `PUT /warehouses/{name}/replication`
 /// (core decision 0078, amendment of 2026-12-01): the adapter derives the
@@ -67,6 +71,18 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
             &wire::paths::store("{bucket}"),
             put(ensure_store).fallback(unserved),
         )
+        .route(
+            pool_wire::POOLS_STATE,
+            get(pools::state_route).fallback(unserved),
+        )
+        .route(
+            pool_wire::POOL_DECOMMISSION,
+            post(pools::decommission_route).fallback(unserved),
+        )
+        .route(
+            pool_wire::POOL_DECOMMISSION_CANCEL,
+            post(pools::cancel_route).fallback(unserved),
+        )
         .fallback(unserved)
         .layer(middleware::from_fn(caller_check))
         .with_state(lake)
@@ -98,7 +114,11 @@ fn needed(map: &HeaderMap, header: &str, what: &str) -> Result<Credentials, Erro
 
 /// The lake's admin keys: those in their header if it came, else the
 /// adapter's own admin user's (made on first use), else `400`.
-async fn admin(lake: &Rustfs, map: &HeaderMap, what: &str) -> Result<Credentials, Error> {
+pub(crate) async fn admin(
+    lake: &Rustfs,
+    map: &HeaderMap,
+    what: &str,
+) -> Result<Credentials, Error> {
     if let Some(keys) = keys(map, headers::ADMIN_KEYS, what)? {
         return Ok(keys);
     }
@@ -128,7 +148,7 @@ fn checked(name: &str, what: &str) -> Result<(), Error> {
     }
 }
 
-fn body<T: serde::de::DeserializeOwned>(bytes: &Bytes, what: &str) -> Result<T, Error> {
+pub(crate) fn body<T: serde::de::DeserializeOwned>(bytes: &Bytes, what: &str) -> Result<T, Error> {
     serde_json::from_slice(bytes)
         .map_err(|e| Error::new(ErrorCode::Invalid, format!("{what}: {e}")))
 }

@@ -85,10 +85,11 @@
 #                       mounted, as 1 to LAKE_DRIVES, owned by uid 10001
 #                       (default: the volume rustfs-data, for one drive)
 #   QD_DRIVES, QD_DRIVES_DIR  the node agent's: the disks qd-join prepared
-#   QD_LAKE_POOLS, QD_LAKE_POOL_WAITING  the core's: the lake's pools once
-#                       it has more than one, or this machine's pool while
-#                       not all of its nodes are approved
-#                       (compose/rustfs-drives.sh)
+#   QD_LAKE_POOLS, QD_LAKE_POOL_WAITING, QD_LAKE_POOL_REMOVED  the core's:
+#                       the lake's pools once it has more than one, this
+#                       machine's pool while not all of its nodes are
+#                       approved, or once it was decommissioned and taken
+#                       out of the lake (compose/rustfs-drives.sh)
 #   QD_LAKE_PEER_BIND (127.0.0.1)  where RustFS's port 9000 is published
 #                       for the other nodes of the lake
 #   RUSTFS_BIND (0.0.0.0), RUSTFS_PORT (443)  the gate, the one port
@@ -139,6 +140,7 @@ services:
       QD_MACHINE_NAME: ${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}
       QD_LAKE_POOLS: ${QD_LAKE_POOLS:-}
       QD_LAKE_POOL_WAITING: ${QD_LAKE_POOL_WAITING:-}
+      QD_LAKE_POOL_REMOVED: ${QD_LAKE_POOL_REMOVED:-}
       # To stdout, no file in the container (sdk decision 0027, point 1).
       # s3s::ops logs every error a route answers, the Iceberg catalog's
       # expected 404 for a view that is not there included, as ERROR (1200

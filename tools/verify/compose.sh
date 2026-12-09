@@ -217,6 +217,16 @@ if dc up -d --wait --wait-timeout 120 rustfs >/dev/null 2>&1 &&
 else bad "a node waiting for its pool"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
 unset QD_LAKE_POOL_WAITING
+# A node whose pool was decommissioned and taken out of the lake: RustFS
+# does not start, the container is healthy and says so.
+export QD_LAKE_POOL_REMOVED=gone
+if dc up -d --wait --wait-timeout 120 rustfs >/dev/null 2>&1 &&
+  dc logs rustfs 2>&1 | grep -q "pool gone was decommissioned" &&
+  ! dc exec -T rustfs nc -z 127.0.0.1 9000 2>/dev/null; then
+  ok "a node of a pool taken out: healthy, RustFS not started"
+else bad "a node of a pool taken out"; dc logs rustfs | tail -5; fi
+dc down -v >/dev/null 2>&1
+unset QD_LAKE_POOL_REMOVED
 # A node given pools that do not name it: refused.
 export QD_LAKE_POOLS="other-1:4 other-2:4"
 dc up -d rustfs >/dev/null 2>&1 || true

@@ -14,6 +14,8 @@ pub mod credentials;
 pub mod health;
 pub mod own_admin;
 pub mod policy;
+pub mod pool_wire;
+pub mod pools;
 pub mod replication;
 pub mod routes;
 pub mod rustfs;
