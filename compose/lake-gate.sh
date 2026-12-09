@@ -31,9 +31,10 @@
 #     (9001), for the paths under /rustfs/console. The console is reached
 #     as everything else: with a machine's certificate, the application
 #     VM's, whose Traefik people's browsers go through.
-#   - on its own entry point `otlp` (4318, not published), RustFS's OTLP
-#     metrics push (POST /v1/metrics) over TLS with the machine's
-#     certificate and no client certificate asked (RustFS presents none),
+#   - on its own entry point `otlp` (4318, not published, on the module's
+#     own networks alone), RustFS's OTLP metrics push (POST /v1/metrics) in
+#     plain HTTP to `gate`: RustFS resolves the machine's name to its own
+#     loopback (a pool's node must), so it cannot reach the gate under it;
 #     passed to the machine's OTLP receiver at host.docker.internal:4318
 #     (QD_GATE_OTLP_UPSTREAM: the observability module's Alloy, on the
 #     host's address on Docker's bridge), over TLS verified under the
@@ -135,10 +136,7 @@ http:
       service: console
     otlp:
       entryPoints: [otlp]
-      # The Host rule picks the TLS options "otlp" for that name: by SNI.
-      rule: "Host(\`$QD_MACHINE_NAME\`) && Method(\`POST\`) && Path(\`/v1/metrics\`)"
-      tls:
-        options: otlp
+      rule: "Method(\`POST\`) && Path(\`/v1/metrics\`)"
       service: otlp
   middlewares:
     machine:
@@ -190,8 +188,6 @@ tls:
       clientAuth:
         caFiles: [$SRC/ca.crt]
         clientAuthType: RequireAndVerifyClientCert
-    otlp:
-      minVersion: VersionTLS12
   stores:
     default:
       defaultCertificate:

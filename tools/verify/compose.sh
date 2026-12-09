@@ -46,6 +46,8 @@ CHECK="lakegate.$QD_CORE_NAME"
 export QD_LAKE_CHECK_URL="https://$CHECK:19443/health"
 export RUSTFS_BIND=127.0.0.1 RUSTFS_PORT=19100
 ADMIN_NAME="admin.$QD_MACHINE_NAME"
+# The role's secrets: an invented console client secret.
+export QD_SECRETS_DIR="$W/secrets"
 failed=0
 
 dc() { docker compose --project-name "$P" --project-directory "$root" --file "$root/compose.yml" \
@@ -71,7 +73,8 @@ trap cleanup EXIT
 
 # A CA, the lake machine's certificate (machine.pem: certificate then key),
 # the fake core's and a client's; readable by the containers' uid 10001.
-mkdir -p "$W/machine" "$W/check" "$W/client" "$W/admin"
+mkdir -p "$W/machine" "$W/check" "$W/client" "$W/admin" "$W/secrets"
+openssl rand -hex 16 >"$W/secrets/oidc-people-secret"
 cert() { # name dir [alt names, comma-separated DNS:…]
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$2/key.pem" \
     -subj "/CN=$1" -out "$2/req.csr" 2>/dev/null
@@ -116,6 +119,13 @@ run_case() { # label
     [ "$(curl "${s3[@]}" -fsS "$url/qs-verify/object")" = "$body" ]; then
     ok "$label: an object written and read back through the gate"
   else bad "$label: an object through the gate"; fi
+  local console
+  console=$(curl "${tls[@]}" --cert "$W/client/cert.pem" --key "$W/client/key.pem" -sS -o /dev/null \
+    -w '%{http_code}' "$url/rustfs/console/")
+  case "$console" in
+  2?? | 3??) ok "$label: the console answers through the gate ($console), RustFS asking its certificate" ;;
+  *) bad "$label: the console through the gate answered $console" ;;
+  esac
   if curl "${tls[@]}" -fsS "$url/health/ready" -o /dev/null 2>/dev/null; then
     bad "$label: the gate let in a client with no certificate"
   else ok "$label: no client certificate, refused"; fi
@@ -185,6 +195,37 @@ docker run -d --name qs-verify-drives --privileged -v "$W:/w:rshared" "$HELPER" 
 for _ in $(seq 1 20); do [ "$(findmnt -rno TARGET | grep -c "^$W/drives/")" = 4 ] && break; sleep 1; done
 export LAKE_DATA="$W/drives" LAKE_DRIVES=4
 run_case "four drives"
+# The same four as the node agent names them (qd-join's disks).
+unset LAKE_DATA LAKE_DRIVES
+export QD_DRIVES_DIR="$W/drives" QD_DRIVES=4
+run_case "four drives of the node agent"
+# One of them alone: its drive is /data/1, not the directory above it.
+export QD_DRIVES=1
+dc up -d rustfs >/dev/null 2>&1 || true
+sleep 5
+if dc logs rustfs 2>&1 | grep -q "RUSTFS_VOLUMES=/data/1\$"; then
+  ok "one drive of the node agent: RustFS on /data/1"
+else bad "one drive of the node agent is not /data/1"; dc logs rustfs | tail -5; fi
+dc down -v >/dev/null 2>&1
+# A node whose pool waits for its other nodes: RustFS does not start, the
+# container is healthy and says why.
+export QD_DRIVES=4 QD_LAKE_POOL_WAITING=more
+if dc up -d --wait --wait-timeout 120 rustfs >/dev/null 2>&1 &&
+  dc logs rustfs 2>&1 | grep -q "pool more, which waits" &&
+  ! dc exec -T rustfs nc -z 127.0.0.1 9000 2>/dev/null; then
+  ok "a node waiting for its pool: healthy, RustFS not started"
+else bad "a node waiting for its pool"; dc logs rustfs | tail -5; fi
+dc down -v >/dev/null 2>&1
+unset QD_LAKE_POOL_WAITING
+# A node given pools that do not name it: refused.
+export QD_LAKE_POOLS="other-1:4 other-2:4"
+dc up -d rustfs >/dev/null 2>&1 || true
+sleep 5
+if dc logs rustfs 2>&1 | grep -q "is in none of the lake's pools"; then
+  ok "pools that do not name the machine: refused"
+else bad "pools that do not name the machine were not refused"; dc logs rustfs | tail -5; fi
+dc down -v >/dev/null 2>&1
+unset QD_LAKE_POOLS QD_DRIVES_DIR QD_DRIVES
 unmount
 
 # Four drives asked of /data with no disk of its own: refused.
