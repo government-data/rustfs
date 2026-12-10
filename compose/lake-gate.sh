@@ -22,7 +22,10 @@
 #     passed through as TCP, never terminated, to the lake admin adapter
 #     (QD_GATE_ADMIN_UPSTREAM), which does its own mTLS with the caller's
 #     certificate and checks its role (decision 0091, rulings 71 and 72);
-#     the machine's certificate carries that name;
+#     the machine's certificate carries that name; and `admin.qd-lake`, the
+#     lake's stable name under DRBD (core decision 0109), which follows
+#     whichever lake machine holds the lake and which every lake machine's
+#     certificate carries;
 #   - then RustFS, over TLS verified against the CA under the node's name
 #     (QD_MACHINE_NAME, its certificate's), presenting the same machine
 #     certificate, which a pool node's RustFS requires of every client
@@ -100,7 +103,7 @@ tcp:
   routers:
     admin:
       entryPoints: [lake]
-      rule: "HostSNI(\`admin.$QD_MACHINE_NAME\`)"
+      rule: "HostSNI(\`admin.$QD_MACHINE_NAME\`) || HostSNI(\`admin.qd-lake\`)"
       tls:
         passthrough: true
       service: admin

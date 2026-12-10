@@ -41,10 +41,19 @@
 # object is on the other pools, which no longer name it. RustFS does not
 # start, the container stays healthy, and the machine waits to be retired;
 # its drives keep what RustFS left (nothing of the lake's).
+#
+# QD_LAKE_DRBD=1, from the node agent (core decision 0109): the machine's
+# one data disk is a DRBD peer, mounted as /data/1 only while this machine
+# holds the lake (DRBD's primary, by drbd-reactor's promoter). Until the
+# DRBD file system's marker is in /data/1, RustFS does not start and the
+# container waits, healthy: a secondary's RustFS never writes beside the
+# lake. The promoter restarts this container once the disk is mounted, and
+# stops it before unmounting it.
 set -eu
 DRIVES=${LAKE_DRIVES:-1}
 PORT=9000
 WAITING_MARK=/tmp/qd-pool-waiting
+DRBD_MARK=.qd-lake-drbd
 
 fail() {
   echo "rustfs-drives: $*" >&2
@@ -120,6 +129,13 @@ if [ -n "${QD_LAKE_POOL_REMOVED:-}" ]; then
   echo "rustfs-drives: this machine's pool ${QD_LAKE_POOL_REMOVED} was decommissioned and is out of the lake: RustFS does not start; retire the machine" >&2
   exec sleep 2147483647
 fi
+
+if [ "${QD_LAKE_DRBD:-}" = 1 ] && [ ! -e "/data/1/$DRBD_MARK" ]; then
+  : >"$WAITING_MARK"
+  echo "rustfs-drives: the lake's disk is a DRBD peer and not this machine's now (a secondary): RustFS waits; drbd-reactor restarts it once this machine holds the lake" >&2
+  exec sleep 2147483647
+fi
+rm -f "$WAITING_MARK"
 
 if [ -n "${QD_LAKE_POOL_WAITING:-}" ]; then
   : >"$WAITING_MARK"
