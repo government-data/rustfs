@@ -346,7 +346,10 @@ async fn caller_check(
     next: Next,
 ) -> Response {
     let operation = format!("{} {}", request.method(), request.uri().path());
-    let response = if peer.role.as_deref() == Some(CALLER_ROLE) {
+    let response = if peer.revoked {
+        let message = format!("{operation}: a revoked certificate");
+        Error::new(ErrorCode::Refused, message).into_response()
+    } else if peer.role.as_deref() == Some(CALLER_ROLE) {
         next.run(request).await
     } else {
         let message = format!("{operation}: not the core server's certificate");

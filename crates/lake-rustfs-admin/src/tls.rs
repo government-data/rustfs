@@ -63,6 +63,14 @@ impl Certs {
         }
     }
 
+    /// The node agent's directory, when the files are read from one.
+    pub fn dir(&self) -> Option<&std::path::Path> {
+        match &self.source {
+            Source::Dir(dir) => Some(dir),
+            Source::Pem { .. } => None,
+        }
+    }
+
     /// The server's configuration, built again when the files changed.
     pub fn config(&self) -> Result<Arc<ServerConfig>, String> {
         let stamp = match &self.source {
@@ -144,6 +152,9 @@ fn build(ca: &str, bundle: &str) -> Result<ServerConfig, String> {
 pub struct Peer {
     pub addr: SocketAddr,
     pub role: Option<String>,
+    /// Its certificate's serial is in the node agent's revoked list
+    /// ([`crate::revoked`]), as read at the handshake.
+    pub revoked: bool,
 }
 
 impl Connected<IncomingStream<'_, MtlsListener>> for Peer {
@@ -182,17 +193,23 @@ impl MtlsListener {
                     }
                 };
                 let tx = tx.clone();
+                let dir = certs.dir().map(std::path::Path::to_path_buf);
                 tokio::spawn(async move {
                     let handshake = TlsAcceptor::from(config).accept(stream);
                     match tokio::time::timeout(HANDSHAKE, handshake).await {
                         Ok(Ok(tls)) => {
-                            let role = tls
-                                .get_ref()
-                                .1
-                                .peer_certificates()
-                                .and_then(|c| c.first())
-                                .and_then(role_of);
-                            let _ = tx.send((tls, Peer { addr, role })).await;
+                            let first = tls.get_ref().1.peer_certificates().and_then(|c| c.first());
+                            let role = first.and_then(role_of);
+                            let revoked = match (first.and_then(serial_of), &dir) {
+                                (Some(serial), Some(dir)) => crate::revoked::listed(dir, &serial),
+                                _ => false,
+                            };
+                            let peer = Peer {
+                                addr,
+                                role,
+                                revoked,
+                            };
+                            let _ = tx.send((tls, peer)).await;
                         }
                         Ok(Err(e)) => {
                             tracing::info!(peer = %addr, error = %e, "a handshake refused")
@@ -221,8 +238,15 @@ impl Listener for MtlsListener {
         Ok(Peer {
             addr: self.local,
             role: None,
+            revoked: false,
         })
     }
+}
+
+/// A certificate's serial, lowercase hex.
+fn serial_of(der: &CertificateDer<'_>) -> Option<String> {
+    let (_, cert) = x509_parser::parse_x509_certificate(der.as_ref()).ok()?;
+    crate::revoked::normal(&cert.raw_serial_as_string())
 }
 
 /// A certificate's `OU`: the machine's role (0066).

@@ -10,8 +10,8 @@
 use std::sync::Arc;
 
 use contracts::lake_admin::{Credentials, Health, ReplicaTarget};
-use lake_rustfs_admin::replication::{self, Outcome};
 use lake_rustfs_admin::pool_wire::{Decommission, PoolRef};
+use lake_rustfs_admin::replication::{self, Outcome};
 use lake_rustfs_admin::{health, pools, Certs, Rustfs};
 
 fn var(name: &str) -> String {
@@ -98,7 +98,9 @@ async fn the_adapter_configures_a_warehouses_replication() {
 
 /// The status a refusal of the adapter is answered with.
 fn status(e: lake_rustfs_admin::routes::Error) -> u16 {
-    axum::response::IntoResponse::into_response(e).status().as_u16()
+    axum::response::IntoResponse::into_response(e)
+        .status()
+        .as_u16()
 }
 
 #[tokio::test]
@@ -117,17 +119,44 @@ async fn the_adapter_reads_decommissions_and_cancels_a_pool() {
     };
     let all = pools::state(&lake, &keys).await.unwrap();
     println!("pools: {all:?}");
-    let named: Vec<_> = all.pools.iter().map(|p| (p.nodes.clone(), p.drives)).collect();
-    assert_eq!(named, vec![(vec!["lake-1".to_string()], 4), (vec!["lake-2".to_string()], 4)]);
-    assert!(all.pools.iter().all(|p| p.decommission == Decommission::None));
+    let named: Vec<_> = all
+        .pools
+        .iter()
+        .map(|p| (p.nodes.clone(), p.drives))
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            (vec!["lake-1".to_string()], 4),
+            (vec!["lake-2".to_string()], 4)
+        ]
+    );
+    assert!(all
+        .pools
+        .iter()
+        .all(|p| p.decommission == Decommission::None));
     assert!(all.pools[1].total_bytes > 0);
 
-    let second = PoolRef { nodes: vec!["lake-2".into()] };
-    let unknown = PoolRef { nodes: vec!["lake-9".into()] };
-    assert_eq!(status(pools::decommission(&lake, &keys, &unknown).await.unwrap_err()), 404);
+    let second = PoolRef {
+        nodes: vec!["lake-2".into()],
+    };
+    let unknown = PoolRef {
+        nodes: vec!["lake-9".into()],
+    };
+    assert_eq!(
+        status(
+            pools::decommission(&lake, &keys, &unknown)
+                .await
+                .unwrap_err()
+        ),
+        404
+    );
     let started = pools::decommission(&lake, &keys, &second).await.unwrap();
     println!("started: {started:?}");
-    assert!(matches!(started.decommission, Decommission::Running | Decommission::Complete));
+    assert!(matches!(
+        started.decommission,
+        Decommission::Running | Decommission::Complete
+    ));
     let again = pools::cancel(&lake, &keys, &second).await;
     println!("canceled: {again:?}");
     if let Ok(canceled) = again {
@@ -139,7 +168,11 @@ async fn the_adapter_reads_decommissions_and_cancels_a_pool() {
     let mut last = None;
     for _ in 0..100 {
         let now = pools::state(&lake, &keys).await.unwrap();
-        let pool = now.pools.into_iter().find(|p| p.nodes == second.nodes).unwrap();
+        let pool = now
+            .pools
+            .into_iter()
+            .find(|p| p.nodes == second.nodes)
+            .unwrap();
         if pool.decommission != Decommission::Running {
             last = Some(pool);
             break;
@@ -150,12 +183,19 @@ async fn the_adapter_reads_decommissions_and_cancels_a_pool() {
     println!("ended: {done:?}");
     assert_eq!(done.decommission, Decommission::Complete);
     let progress = done.progress.unwrap();
-    assert!(progress.objects_moved > 0 && progress.objects_failed == 0, "{progress:?}");
-    let twice = pools::decommission(&lake, &keys, &second).await.unwrap_err();
+    assert!(
+        progress.objects_moved > 0 && progress.objects_failed == 0,
+        "{progress:?}"
+    );
+    let twice = pools::decommission(&lake, &keys, &second)
+        .await
+        .unwrap_err();
     assert_eq!(status(twice), 409);
     let late = pools::cancel(&lake, &keys, &second).await.unwrap_err();
     assert_eq!(status(late), 409);
-    let first = PoolRef { nodes: vec!["lake-1".into()] };
+    let first = PoolRef {
+        nodes: vec!["lake-1".into()],
+    };
     let last_one = pools::decommission(&lake, &keys, &first).await.unwrap_err();
     assert_eq!(status(last_one), 409);
 }
