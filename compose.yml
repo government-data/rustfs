@@ -10,7 +10,7 @@
 # RustFS mirrored into this module's ECR repository
 # (quality-data/lake-rustfs/rustfs@sha256:b81d16a9…1d74, RustFS 1.0.5),
 # IMAGE_GATE the Traefik mirrored beside it
-# (quality-data/lake-rustfs/gate@sha256:31267173…f372d, Traefik v3.6.25) and
+# (quality-data/lake-rustfs/gate@sha256:24841fe2…344a0, Traefik v3.7.13) and
 # IMAGE_ADMIN the adapter this repository releases. Nothing is pulled from
 # Docker Hub.
 #

@@ -31,7 +31,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 P=qs-verify-lake
 W="$(mktemp -d)"
 export IMAGE_RUSTFS="${IMAGE_RUSTFS:-rustfs/rustfs:1.0.5}"
-export IMAGE_GATE="${IMAGE_GATE:-traefik:v3.6}"
+export IMAGE_GATE="${IMAGE_GATE:-traefik:v3.7}"
 export IMAGE_ADMIN=traefik/whoami:v1.11
 HELPER=alpine:3.20
 RUSTFS_ACCESS_KEY="qsverify$(openssl rand -hex 6)" RUSTFS_SECRET_KEY="$(openssl rand -hex 20)"
