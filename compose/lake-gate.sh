@@ -128,7 +128,8 @@ http:
       middlewares: [machine, people, ask]
       service: rustfs
     # The installation's backups (sdk decision 0034): the store bucket of
-    # the master's agent, path style under the machine's name, with no
+    # the master's agent, path style under the machine's name or the lake's
+    # stable name under DRBD (qd-lake, core decision 0109), with no
     # check by the core, so that a new master reaches its copy while the
     # core it restores is not there (the core's check is what is lost
     # with the master). What still guards it: a client certificate of the
@@ -138,7 +139,7 @@ http:
     # escape.
     backups:
       entryPoints: [lake]
-      rule: "Host(\`$QD_MACHINE_NAME\`) && PathRegexp(\`^/$BACKUPS(/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]*)*/?\$\`)"
+      rule: "(Host(\`$QD_MACHINE_NAME\`) || Host(\`qd-lake\`)) && PathRegexp(\`^/$BACKUPS(/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]*)*/?\$\`)"
       priority: 100000
       tls: {}
       middlewares: [machine]
