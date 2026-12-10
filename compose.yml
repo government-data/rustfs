@@ -40,8 +40,11 @@
 #   machine may pass (QD_LAKE_CHECK_URL); with the core down nothing passes.
 #   One path is not asked: the installation's backups bucket
 #   (qd-store-core-backups, path style), which a new master reads while the
-#   core is what it restores (sdk decision 0034); RustFS's signature with
-#   that bucket's one user guards it.
+#   core is what it restores (sdk decision 0034); the adapter's check of the
+#   node agent's revoked certificates (refused without that list) and
+#   RustFS's signature with that bucket's one user guard it. The bucket is
+#   under object lock (COMPLIANCE, QD_BACKUPS_LOCK_DAYS, 30): no one, root
+#   and console administrators included, deletes a version before its date.
 #   Under `admin.<machine name>` (by SNI): the adapter, passed through as
 #   TCP and never terminated, so the adapter's own mTLS sees the caller.
 #   On the lake's networks alone, port 4318: RustFS's OTLP metrics push,
@@ -284,6 +287,12 @@ services:
       - no-new-privileges:true
     environment:
       QD_LAKE_ADMIN_ADDR: 0.0.0.0:9020
+      # The gate's check of the backups path: the installation's revoked
+      # certificates (sdk decision 0034), plain HTTP on the lake's network.
+      QD_LAKE_ADMIN_CHECK_ADDR: 0.0.0.0:9021
+      # The installation's backups bucket under object lock, each version
+      # kept that many days (0: none).
+      QD_BACKUPS_LOCK_DAYS: ${QD_BACKUPS_LOCK_DAYS:-30}
       QD_LAKE_ADMIN_TLS_DIR: /run/qd-node
       QD_MACHINE_NAME: ${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}
       # The lake's root keys: the adapter makes and keeps its own admin user

@@ -17,6 +17,7 @@ pub mod policy;
 pub mod pool_wire;
 pub mod pools;
 pub mod replication;
+pub mod revoked;
 pub mod routes;
 pub mod rustfs;
 pub mod store;

@@ -9,7 +9,8 @@
 #              (qd-store-*) bucket, and is refused any other bucket;
 #   (store)    the store's bucket, its versioning and its lifecycle (noncurrent
 #              versions expire after 1 day) answer 200, and 200 again; the
-#              lifecycle reads back with NoncurrentDays 1; no object lock;
+#              lifecycle reads back with NoncurrentDays 1 (the backups bucket is also
+#              under object lock: tools/verify/rustfs_store_lock.sh);
 #   (user)     the store's user, with the bucket's policy, made and made again;
 #   (inside)   with its keys: put, overwrite (a noncurrent version kept),
 #              get, list, delete in its bucket;

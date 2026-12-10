@@ -22,8 +22,14 @@
 #     (QD_GATE_BACKUPS_BUCKET, qd-store-core-backups; sdk decision 0034),
 #     path style under the machine's name, so that a new master reads its
 #     copy back while the core is what it restores; a client certificate
-#     of the CA and RustFS's signature with that bucket's one user still
-#     guard it;
+#     of the CA, not revoked, and RustFS's signature with that bucket's one
+#     user still guard it: before each request, forwardAuth to the
+#     adapter's check (QD_GATE_REVOKED_CHECK, http://admin:9021/backups/check
+#     on the lake's own network), which answers 200 only when the node
+#     agent's list of revoked certificates (revoked-serials beside
+#     machine.pem) is there and does not name the certificate at the door
+#     (sdk decision 0034, amendment of 2026-12-10): a lost master's (the
+#     recovery kit's) stops passing once the restored core revoked it;
 #   - one exception, by host name (SNI): `admin.<QD_MACHINE_NAME>` is
 #     passed through as TCP, never terminated, to the lake admin adapter
 #     (QD_GATE_ADMIN_UPSTREAM), which does its own mTLS with the caller's
@@ -84,6 +90,7 @@ CONSOLE=${QD_GATE_CONSOLE_UPSTREAM:-https://rustfs:9001}
 OTLP=${QD_GATE_OTLP_UPSTREAM:-https://host.docker.internal:4318}
 PEOPLE=${QD_GATE_PEOPLE_CLIENT:-lake-rustfs}
 BACKUPS=${QD_GATE_BACKUPS_BUCKET:-qd-store-core-backups}
+REVOKED=${QD_GATE_REVOKED_CHECK:-http://admin:9021/backups/check}
 LIMIT=${QD_GATE_FAIL_LIMIT:-10}
 STALE=$DYN/stale
 PIDFILE=$DYN/watcher.pid
@@ -133,16 +140,17 @@ http:
     # check by the core, so that a new master reaches its copy while the
     # core it restores is not there (the core's check is what is lost
     # with the master). What still guards it: a client certificate of the
-    # installation's CA (the TLS options) and RustFS's own signature, with
-    # the bucket's one user, limited to it (its keys are the agent's and
-    # the recovery kit's). Only plain segments: no dot or two dots alone, no
-    # escape.
+    # installation's CA (the TLS options) that is not revoked (the adapter's
+    # check of the node agent's list; no list, no passage) and RustFS's own
+    # signature, with the bucket's one user, limited to it (its keys are the
+    # agent's and the recovery kit's, rotated after a restore). Only plain
+    # segments: no dot or two dots alone, no escape.
     backups:
       entryPoints: [lake]
       rule: "(Host(\`$QD_MACHINE_NAME\`) || Host(\`qd-lake\`)) && PathRegexp(\`^/$BACKUPS(/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]*)*/?\$\`)"
       priority: 100000
       tls: {}
-      middlewares: [machine]
+      middlewares: [machine, revoked]
       service: rustfs
     # Trino's Iceberg client asks for a view of every table's name before
     # loading it: a 404 there is its expected answer (sdk decision 0027,
@@ -178,6 +186,9 @@ http:
       headers:
         customRequestHeaders:
           X-Qd-People-Client: "$PEOPLE"
+    revoked:
+      forwardAuth:
+        address: "$REVOKED"
     ask:
       forwardAuth:
         address: "$QD_LAKE_CHECK_URL"

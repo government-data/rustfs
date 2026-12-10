@@ -16,7 +16,7 @@ use contracts::lake_admin::{Credentials, ReplicaTarget, ReplicationState, Replic
 use crate::rustfs::{call, Call, Rustfs};
 use crate::warehouse::passed;
 
-const S3_XMLNS: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
+pub(crate) const S3_XMLNS: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
 /// The rule's id, so a person reading the bucket knows whose it is.
 pub const RULE_ID: &str = "qd-replica";
 /// The lifecycle rule's id.
