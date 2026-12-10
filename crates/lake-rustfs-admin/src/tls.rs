@@ -200,8 +200,10 @@ impl MtlsListener {
                         Ok(Ok(tls)) => {
                             let first = tls.get_ref().1.peer_certificates().and_then(|c| c.first());
                             let role = first.and_then(role_of);
-                            let revoked = match (first.and_then(serial_of), &dir) {
-                                (Some(serial), Some(dir)) => crate::revoked::listed(dir, &serial),
+                            let revoked = match (first, &dir) {
+                                (Some(der), Some(dir)) => {
+                                    crate::revoked::cert_revoked(dir, der.as_ref())
+                                }
                                 _ => false,
                             };
                             let peer = Peer {
@@ -241,12 +243,6 @@ impl Listener for MtlsListener {
             revoked: false,
         })
     }
-}
-
-/// A certificate's serial, lowercase hex.
-fn serial_of(der: &CertificateDer<'_>) -> Option<String> {
-    let (_, cert) = x509_parser::parse_x509_certificate(der.as_ref()).ok()?;
-    crate::revoked::normal(&cert.raw_serial_as_string())
 }
 
 /// A certificate's `OU`: the machine's role (0066).
