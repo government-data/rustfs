@@ -145,6 +145,10 @@ services:
       QD_LAKE_POOLS: ${QD_LAKE_POOLS:-}
       QD_LAKE_POOL_WAITING: ${QD_LAKE_POOL_WAITING:-}
       QD_LAKE_POOL_REMOVED: ${QD_LAKE_POOL_REMOVED:-}
+      # The node agent's: the lake's one disk is under DRBD (core decision
+      # 0109); RustFS starts only where the lake's file system is mounted
+      # (the primary), its promoter restarts it there.
+      QD_LAKE_DRBD: ${QD_LAKE_DRBD:-}
       # To stdout, no file in the container (sdk decision 0027, point 1).
       # s3s::ops logs every error a route answers, the Iceberg catalog's
       # expected 404 for a view that is not there included, as ERROR (1200
