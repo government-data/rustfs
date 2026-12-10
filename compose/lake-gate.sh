@@ -29,7 +29,11 @@
 #     agent's list of revoked certificates (revoked-serials beside
 #     machine.pem) is there and does not name the certificate at the door
 #     (sdk decision 0034, amendment of 2026-12-10): a lost master's (the
-#     recovery kit's) stops passing once the restored core revoked it;
+#     recovery kit's) stops passing once the restored core revoked it; nor
+#     does revoked-before (third amendment), by the certificate's subject
+#     and notBefore, which this path's middleware passes too: every
+#     certificate of a machine the core signed again that starts earlier
+#     (a restored master's, also a renewal the restored core never knew);
 #   - one exception, by host name (SNI): `admin.<QD_MACHINE_NAME>` is
 #     passed through as TCP, never terminated, to the lake admin adapter
 #     (QD_GATE_ADMIN_UPSTREAM), which does its own mTLS with the caller's
@@ -150,7 +154,7 @@ http:
       rule: "(Host(\`$QD_MACHINE_NAME\`) || Host(\`qd-lake\`)) && PathRegexp(\`^/$BACKUPS(/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]*)*/?\$\`)"
       priority: 100000
       tls: {}
-      middlewares: [machine, revoked]
+      middlewares: [machine-start, revoked]
       service: rustfs
     # Trino's Iceberg client asks for a view of every table's name before
     # loading it: a 404 there is its expected answer (sdk decision 0027,
@@ -178,6 +182,18 @@ http:
       passTLSClientCert:
         info:
           serialNumber: true
+          subject:
+            organization: true
+            organizationalUnit: true
+            commonName: true
+    # The same with the certificate's notBefore (NB), for the backups
+    # path's check: a machine the core signed again (a restored master's)
+    # has every certificate that starts earlier revoked (revoked-before).
+    machine-start:
+      passTLSClientCert:
+        info:
+          serialNumber: true
+          notBefore: true
           subject:
             organization: true
             organizationalUnit: true
