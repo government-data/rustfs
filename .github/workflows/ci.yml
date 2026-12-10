@@ -79,7 +79,8 @@ jobs:
 
   # The adapter's image, built and not pushed, kept for a week:
   # `gh run download -n image-lake-rustfs-admin`, then
-  # `docker load -i lake-rustfs-admin.tar`.
+  # `docker load -i lake-rustfs-admin.tar`; then scanned (sdk decision
+  # 0029), every week too.
   image:
     runs-on: ubuntu-latest
     steps:
@@ -102,6 +103,11 @@ jobs:
           path: ${{ runner.temp }}/lake-rustfs-admin.tar
           retention-days: 7
           if-no-files-found: error
+      # Its vulnerability scan (sdk decision 0031): CRITICAL fails, after the
+      # image is kept; exceptions with a statement and an expiry in
+      # .trivyignore.yaml.
+      - name: Scan the image
+        run: .github/scan-image.sh "${{ runner.temp }}/lake-rustfs-admin.tar"
 
   # The module's package, built twice from the same commit: the two must be
   # the same bytes, since the signed index pins its SHA-256. It holds

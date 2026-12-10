@@ -1,0 +1,12 @@
+# Exceptions to the image's vulnerability scan (sdk decision 0031), read by
+# .github/scan-image.sh in CI and by `qsdk publish --scan-allowlist`. Each
+# entry: the id, why it does not reach us and what will fix it
+# (statement), and an expiry (expired_at, an unquoted date). A missing
+# statement or expiry, or an expiry past, fails the scan. Keep it empty
+# when there is nothing to let through.
+#
+#   vulnerabilities:
+#     - id: CVE-2026-0001
+#       statement: the vulnerable module is never loaded; fixed by base 1.2.3
+#       expired_at: 2027-01-31
+vulnerabilities: []
