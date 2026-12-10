@@ -38,6 +38,10 @@
 #   under /rustfs/console; it requires a client certificate of the
 #   installation's CA and asks the core before each request whether that
 #   machine may pass (QD_LAKE_CHECK_URL); with the core down nothing passes.
+#   One path is not asked: the installation's backups bucket
+#   (qd-store-core-backups, path style), which a new master reads while the
+#   core is what it restores (sdk decision 0034); RustFS's signature with
+#   that bucket's one user guards it.
 #   Under `admin.<machine name>` (by SNI): the adapter, passed through as
 #   TCP and never terminated, so the adapter's own mTLS sees the caller.
 #   On the lake's networks alone, port 4318: RustFS's OTLP metrics push,
