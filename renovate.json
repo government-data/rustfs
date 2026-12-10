@@ -1,0 +1,103 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates (sdk decision 0031): container images by digest (Dockerfiles, compose files, workflows and shell pins), Cargo, npm/pnpm, Python pins and GitHub Actions; grouped, weekly; security fixes at once. Nothing merges by itself.",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommitsDisabled"
+  ],
+  "timezone": "America/Bogota",
+  "schedule": ["before 7am on monday"],
+  "automerge": false,
+  "platformAutomerge": false,
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 10,
+  "labels": ["dependencies"],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": ["at any time"],
+    "minimumReleaseAge": null,
+    "prCreation": "immediate",
+    "automerge": false,
+    "labels": ["dependencies", "security"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 7am on monday"]
+  },
+  "packageRules": [
+    {
+      "description": "Container images: base images, compose services, the scanner and the dev pins.",
+      "matchDatasources": ["docker"],
+      "groupName": "container images"
+    },
+    {
+      "description": "Rust crates, minor and patch together.",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "Rust crates"
+    },
+    {
+      "description": "npm/pnpm packages, minor and patch together.",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "npm packages"
+    },
+    {
+      "description": "Python pins (image/requirements.txt).",
+      "matchManagers": ["pip_requirements"],
+      "groupName": "Python packages"
+    },
+    {
+      "description": "GitHub Actions, pinned by commit with the version beside it.",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "The platform's own crates (the core's by git) follow its releases, not Renovate.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["/^https://github\\.com/government-data//"],
+      "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Images by tag and digest in shell scripts and Rust sources (the CI scanner, the publication's Trivy, dev tools).",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)[^/]+\\.sh$/", "/^crates/.+\\.rs$/"],
+      "matchStrings": [
+        "(?<depName>(?:docker\\.io|gcr\\.io|ghcr\\.io|quay\\.io|mcr\\.microsoft\\.com)/[a-z0-9._/-]+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Dev pins by digest with their tag in the comment beside them (sdk tools/dev/lib/modules.sh).",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)tools/dev/lib/modules\\.sh$/"],
+      "matchStrings": [
+        "PIN_[A-Z_]+=(?<depName>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64}) # (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Compose defaults: ${IMAGE_X:-image:tag@sha256:...}.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)[^/]*compose[^/]*\\.ya?ml$/"],
+      "matchStrings": [
+        "\\$\\{[A-Z_]+:-(?<depName>[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\}"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Images by tag and digest inside workflow steps (docker run).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "\\s(?<depName>[a-z0-9][a-z0-9._-]*/[a-z0-9._/-]+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ]
+}
