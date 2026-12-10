@@ -80,7 +80,7 @@ jobs:
   # The adapter's image, built and not pushed, kept for a week:
   # `gh run download -n image-lake-rustfs-admin`, then
   # `docker load -i lake-rustfs-admin.tar`; then scanned (sdk decision
-  # 0029), every week too.
+  # 0031), every week too.
   image:
     runs-on: ubuntu-latest
     steps:
