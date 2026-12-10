@@ -18,6 +18,12 @@
 #     console's credentials (a session token made from a person's sign-in)
 #     passes only while that person is signed in to the core and holds
 #     what it carries;
+#   - one path without the core's check: the installation's backups bucket
+#     (QD_GATE_BACKUPS_BUCKET, qd-store-core-backups; sdk decision 0034),
+#     path style under the machine's name, so that a new master reads its
+#     copy back while the core is what it restores; a client certificate
+#     of the CA and RustFS's signature with that bucket's one user still
+#     guard it;
 #   - one exception, by host name (SNI): `admin.<QD_MACHINE_NAME>` is
 #     passed through as TCP, never terminated, to the lake admin adapter
 #     (QD_GATE_ADMIN_UPSTREAM), which does its own mTLS with the caller's
@@ -74,6 +80,7 @@ ADMIN=${QD_GATE_ADMIN_UPSTREAM:-admin:9020}
 CONSOLE=${QD_GATE_CONSOLE_UPSTREAM:-https://rustfs:9001}
 OTLP=${QD_GATE_OTLP_UPSTREAM:-https://host.docker.internal:4318}
 PEOPLE=${QD_GATE_PEOPLE_CLIENT:-lake-rustfs}
+BACKUPS=${QD_GATE_BACKUPS_BUCKET:-qd-store-core-backups}
 LIMIT=${QD_GATE_FAIL_LIMIT:-10}
 STALE=$DYN/stale
 PIDFILE=$DYN/watcher.pid
@@ -116,6 +123,22 @@ http:
       rule: "PathPrefix(\`/\`)"
       tls: {}
       middlewares: [machine, people, ask]
+      service: rustfs
+    # The installation's backups (sdk decision 0034): the store bucket of
+    # the master's agent, path style under the machine's name, with no
+    # check by the core, so that a new master reaches its copy while the
+    # core it restores is not there (the core's check is what is lost
+    # with the master). What still guards it: a client certificate of the
+    # installation's CA (the TLS options) and RustFS's own signature, with
+    # the bucket's one user, limited to it (its keys are the agent's and
+    # the recovery kit's). Only plain segments: no dot or two dots alone, no
+    # escape.
+    backups:
+      entryPoints: [lake]
+      rule: "Host(\`$QD_MACHINE_NAME\`) && PathRegexp(\`^/$BACKUPS(/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]*)*/?\$\`)"
+      priority: 100000
+      tls: {}
+      middlewares: [machine]
       service: rustfs
     # Trino's Iceberg client asks for a view of every table's name before
     # loading it: a 404 there is its expected answer (sdk decision 0027,
