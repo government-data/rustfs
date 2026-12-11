@@ -50,6 +50,12 @@
 #     (9001), for the paths under /rustfs/console. The console is reached
 #     as everything else: with a machine's certificate, the application
 #     VM's, whose Traefik people's browsers go through.
+#   - a client's connection is closed after QD_GATE_KEEPALIVE_MAX (5m) of
+#     keep-alive, so it connects again with the certificate it holds now:
+#     the core's check reads the certificate of the connection, and after a
+#     machine's renewal the one before passes only ten minutes (core
+#     decision 0066, point 14, amended 2026-12-11); Loki's and Mimir's
+#     uploads kept one connection open for hours and were refused;
 #   - on its own entry point `otlp` (4318, not published, on the module's
 #     own networks alone), RustFS's OTLP metrics push (POST /v1/metrics) in
 #     plain HTTP to `gate`: RustFS resolves the machine's name to its own
@@ -298,6 +304,7 @@ write
 exec traefik --providers.file.directory="$DYN" --providers.file.watch=true \
   --entrypoints.lake.address=:9000 \
   --entrypoints.lake.transport.respondingTimeouts.readTimeout="${QD_GATE_READ_TIMEOUT:-0s}" \
+  --entrypoints.lake.transport.keepAliveMaxTime="${QD_GATE_KEEPALIVE_MAX:-5m}" \
   --entrypoints.otlp.address=:4318 \
   --log.level="${QD_GATE_LOG_LEVEL:-ERROR}" --log.format=json \
   --accesslog=true --accesslog.format=json \
