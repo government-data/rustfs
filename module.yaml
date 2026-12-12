@@ -90,7 +90,7 @@ permissions:
 # authorize endpoint, after the core's sign-in, lands on the console signed
 # in.
 menu:
-  label: { en: Lake console, es: Consola del lago }
+  label: { en: Lake, es: Lago }
   path:
     en: /rustfs/admin/v3/oidc/authorize/default
     es: /rustfs/admin/v3/oidc/authorize/default
