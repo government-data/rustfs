@@ -8,7 +8,7 @@
 #
 # Every image comes from the signed index, by digest: IMAGE_RUSTFS is the
 # RustFS mirrored into this module's ECR repository
-# (quality-data/lake-rustfs/rustfs@sha256:b81d16a9…1d74, RustFS 1.0.5),
+# (quality-data/lake-rustfs/rustfs@sha256:69bd3c4d…c68c, RustFS 1.0.7),
 # IMAGE_GATE the Traefik mirrored beside it
 # (quality-data/lake-rustfs/gate@sha256:24841fe2…344a0, Traefik v3.7.13) and
 # IMAGE_ADMIN the adapter this repository releases. Nothing is pulled from
