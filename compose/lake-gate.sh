@@ -56,6 +56,19 @@
 #     machine's renewal the one before passes only ten minutes (core
 #     decision 0066, point 14, amended 2026-12-11); Loki's and Mimir's
 #     uploads kept one connection open for hours and were refused;
+#   - `GET|HEAD /health`, RustFS's liveness, with a client certificate of
+#     the CA and no question to the core: the lake proxies' health checks,
+#     every few seconds against every node (core decision 0110);
+#   - while the lake moves into pools (core decision 0110), on its own entry
+#     point `peer` (9100, plain HTTP on the module's `lake` network alone,
+#     where this gate is also `qd-move-source` and `qd-move-target`):
+#     RustFS's site replication, whose client presents no certificate, by
+#     the site's host name. The side's own name goes to its RustFS; the
+#     other side's to that side's gates on 443 (QD_LAKE_MOVE_ROLE `source`:
+#     the target's nodes, QD_LAKE_MOVE_TARGETS, each health-checked;
+#     `target`: `qd-lake`, the source), presenting the machine's certificate,
+#     asked of the core as any request is. Without QD_LAKE_MOVE_ROLE the
+#     entry point routes nothing;
 #   - on its own entry point `otlp` (4318, not published, on the module's
 #     own networks alone), RustFS's OTLP metrics push (POST /v1/metrics) in
 #     plain HTTP to `gate`: RustFS resolves the machine's name to its own
@@ -98,6 +111,10 @@ UPSTREAM=${QD_GATE_UPSTREAM:-https://rustfs:9000}
 ADMIN=${QD_GATE_ADMIN_UPSTREAM:-admin:9020}
 CONSOLE=${QD_GATE_CONSOLE_UPSTREAM:-https://rustfs:9001}
 OTLP=${QD_GATE_OTLP_UPSTREAM:-https://host.docker.internal:4318}
+MOVE_ROLE=${QD_LAKE_MOVE_ROLE:-}
+MOVE_TARGETS=${QD_LAKE_MOVE_TARGETS:-}
+# The other gates' port: the published RUSTFS_PORT, 443 (a lab's own).
+MOVE_PORT=${QD_GATE_PEER_PORT:-443}
 PEOPLE=${QD_GATE_PEOPLE_CLIENT:-lake-rustfs}
 BACKUPS=${QD_GATE_BACKUPS_BUCKET:-qd-store-core-backups}
 REVOKED=${QD_GATE_REVOKED_CHECK:-http://admin:9021/backups/check}
@@ -121,7 +138,38 @@ present() { [ -s "$SRC/ca.crt" ] && [ -s "$SRC/machine.pem" ]; }
 fingerprint() { cat "$SRC/ca.crt" "$SRC/machine.pem" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 
 # The dynamic file, aside then renamed.
+# The move's routes on the `peer` entry point: this side's site name to its
+# RustFS, the other side's to its gates (core decision 0110).
+move_routers() {
+  [ -n "$MOVE_ROLE" ] || return 0
+  printf '    move-source:\n      entryPoints: [peer]\n      rule: "Host(`qd-move-source`)"\n'
+  if [ "$MOVE_ROLE" = source ]; then echo "      service: rustfs"; else echo "      service: move-other"; fi
+  printf '    move-target:\n      entryPoints: [peer]\n      rule: "Host(`qd-move-target`)"\n'
+  if [ "$MOVE_ROLE" = target ]; then echo "      service: rustfs"; else echo "      service: move-other"; fi
+}
+move_services() {
+  [ -n "$MOVE_ROLE" ] || return 0
+  printf '    move-other:\n      loadBalancer:\n        serversTransport: move\n'
+  printf '        healthCheck:\n          path: /health\n          interval: 5s\n          timeout: 3s\n        servers:\n'
+  if [ "$MOVE_ROLE" = source ]; then
+    for t in $MOVE_TARGETS; do printf '          - url: "https://%s:%s"\n' "$t" "$MOVE_PORT"; done
+  else
+    printf '          - url: "https://qd-lake:%s"\n' "$MOVE_PORT"
+  fi
+}
+move_transport() {
+  [ -n "$MOVE_ROLE" ] || return 0
+  printf '    move:\n      serverName: qd-lake\n      rootCAs: [%s/ca.crt]\n' "$SRC"
+  printf '      certificates:\n        - certFile: %s/machine.pem\n          keyFile: %s/machine.pem\n' "$SRC" "$SRC"
+  printf '      forwardingTimeouts:\n        dialTimeout: 5s\n        responseHeaderTimeout: 120s\n'
+}
+
 write() {
+  case "$MOVE_ROLE" in '' | source | target) ;; *)
+    echo "QD_LAKE_MOVE_ROLE is $MOVE_ROLE: source or target"
+    return 1
+    ;;
+  esac
   cat >"$DYN/.gate.yml.new" <<YML || return 1
 tcp:
   routers:
@@ -173,6 +221,14 @@ http:
       service: rustfs
       observability:
         accessLogs: false
+    health:
+      entryPoints: [lake]
+      rule: "(Method(\`GET\`) || Method(\`HEAD\`)) && Path(\`/health\`)"
+      priority: 100001
+      tls: {}
+      service: rustfs
+      observability:
+        accessLogs: false
     console:
       entryPoints: [lake]
       rule: "PathPrefix(\`/rustfs/console\`)"
@@ -183,6 +239,7 @@ http:
       entryPoints: [otlp]
       rule: "Method(\`POST\`) && Path(\`/v1/metrics\`)"
       service: otlp
+$(move_routers)
   middlewares:
     machine:
       passTLSClientCert:
@@ -234,6 +291,7 @@ http:
         serversTransport: rustfs
         servers:
           - url: "$OTLP"
+$(move_services)
   serversTransports:
     rustfs:
       serverName: "$QD_MACHINE_NAME"
@@ -241,6 +299,7 @@ http:
       certificates:
         - certFile: $SRC/machine.pem
           keyFile: $SRC/machine.pem
+$(move_transport)
 tls:
   options:
     default:
@@ -306,6 +365,8 @@ exec traefik --providers.file.directory="$DYN" --providers.file.watch=true \
   --entrypoints.lake.transport.respondingTimeouts.readTimeout="${QD_GATE_READ_TIMEOUT:-0s}" \
   --entrypoints.lake.transport.keepAliveMaxTime="${QD_GATE_KEEPALIVE_MAX:-5m}" \
   --entrypoints.otlp.address=:4318 \
+  --entrypoints.peer.address=:9100 \
+  --entrypoints.peer.transport.respondingTimeouts.readTimeout=0s \
   --log.level="${QD_GATE_LOG_LEVEL:-ERROR}" --log.format=json \
   --accesslog=true --accesslog.format=json \
   --accesslog.filters.statuscodes=400-599 --accesslog.filters.retryattempts=true "$@"

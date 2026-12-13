@@ -12,10 +12,13 @@ use tokio::net::TcpListener;
 
 pub mod credentials;
 pub mod health;
+pub mod lake_move;
+pub mod move_wire;
 pub mod own_admin;
 pub mod policy;
 pub mod pool_wire;
 pub mod pools;
+pub mod rebalance;
 pub mod replication;
 pub mod revoked;
 pub mod routes;
