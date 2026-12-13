@@ -128,8 +128,23 @@ pub(crate) async fn admin(
     };
     own.ensured(lake).await.map_err(|failed| {
         let message = format!("{what}: own admin user: {}: {}", failed.step, failed.detail);
-        Error::new(ErrorCode::Lake, message)
+        Error::new(not_serving_or_lake(&failed.detail), message)
     })
+}
+
+/// `unavailable` when RustFS does not serve yet (no answer, or the gate's
+/// 502/503/504: on a DRBD lake RustFS waits until its machine holds the
+/// lake, a minute or two after the machine is approved), so the core and
+/// the agent ask again; `lake` for any answer RustFS itself gave.
+fn not_serving_or_lake(detail: &str) -> ErrorCode {
+    let status = detail
+        .strip_prefix("HTTP ")
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|s| s.parse::<u16>().ok());
+    match status {
+        None | Some(502..=504) => ErrorCode::Unavailable,
+        Some(_) => ErrorCode::Lake,
+    }
 }
 
 /// A warehouse's name as a bucket's: 3 to 63 of `a-z`, `0-9`, `-`, `.`.
@@ -394,5 +409,33 @@ impl IntoResponse for Error {
         let status =
             StatusCode::from_u16(self.0.code.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         (status, Json(self.0)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lake_not_serving_yet_is_unavailable_and_its_own_answers_are_the_lakes() {
+        for detail in [
+            "HTTP 502",
+            "HTTP 503 ServiceUnavailable",
+            "HTTP 504",
+            "error sending request: connection refused",
+        ] {
+            assert_eq!(
+                not_serving_or_lake(detail),
+                ErrorCode::Unavailable,
+                "{detail}"
+            );
+        }
+        for detail in [
+            "HTTP 403 AccessDenied",
+            "HTTP 400 InvalidArgument",
+            "HTTP 500",
+        ] {
+            assert_eq!(not_serving_or_lake(detail), ErrorCode::Lake, "{detail}");
+        }
     }
 }
