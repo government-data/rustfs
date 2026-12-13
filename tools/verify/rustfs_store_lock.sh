@@ -69,6 +69,8 @@ LOCK="<ObjectLockConfiguration $NS><ObjectLockEnabled>Enabled</ObjectLockEnabled
 expect "(lock) default retention set" 200 "$(s3 PUT "/$B?object-lock" --data-binary "$LOCK")"
 s3 GET "/$B?object-lock" >/dev/null
 if grep -q "<Mode>COMPLIANCE</Mode>" "$D/out"; then ok "(lock) reads back COMPLIANCE"; else ko "(lock) reads back: $(cat "$D/out")"; fi
+LIFECYCLE="<LifecycleConfiguration $NS><Rule><ID>qd-noncurrent</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration></Rule></LifecycleConfiguration>"
+expect "(lock) the stores' lifecycle on a locked bucket" 200 "$(s3 PUT "/$B?lifecycle" --data-binary "$LIFECYCLE")"
 expect "(lock) set again" 200 "$(s3 PUT "/$B?object-lock" --data-binary "$LOCK")"
 expect "(put) a plain PUT" 200 "$(s3 PUT "/$B/copy/data/1.qdb" --data-binary 'synthetic part')"
 s3 GET "/$B?versions" >/dev/null
