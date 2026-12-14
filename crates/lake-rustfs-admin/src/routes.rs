@@ -19,7 +19,7 @@ use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use contracts::lake_admin::{
     self as wire, headers, CredentialKind, Credentials, CredentialsRequest, ErrorBody, ErrorCode,
@@ -29,7 +29,8 @@ use contracts::LakeGrant;
 use crate::rustfs::Rustfs;
 use crate::tls::Peer;
 use crate::{
-    credentials, health, own_admin, policy, pool_wire, pools, replication, store, warehouse,
+    credentials, health, lake_move, move_wire, own_admin, policy, pool_wire, pools, rebalance,
+    replication, store, warehouse,
 };
 
 /// The replica's root keys, for `PUT /warehouses/{name}/replication`
@@ -82,6 +83,36 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
         .route(
             pool_wire::POOL_DECOMMISSION_CANCEL,
             post(pools::cancel_route).fallback(unserved),
+        )
+        .route(
+            move_wire::MOVE_INVENTORY,
+            get(lake_move::inventory_route).fallback(unserved),
+        )
+        .route(
+            move_wire::MOVE_REPLICATION,
+            put(lake_move::start_route)
+                .merge(delete(lake_move::stop_route))
+                .fallback(unserved),
+        )
+        .route(
+            move_wire::MOVE_PRESENT,
+            post(lake_move::present_route).fallback(unserved),
+        )
+        .route(
+            move_wire::MOVE_SETTLE,
+            post(lake_move::settle_route).fallback(unserved),
+        )
+        .route(
+            move_wire::REBALANCE_START,
+            post(rebalance::start_route).fallback(unserved),
+        )
+        .route(
+            move_wire::REBALANCE_STATUS,
+            get(rebalance::status_route).fallback(unserved),
+        )
+        .route(
+            move_wire::REBALANCE_STOP,
+            post(rebalance::stop_route).fallback(unserved),
         )
         .fallback(unserved)
         .layer(middleware::from_fn(caller_check))

@@ -52,6 +52,12 @@ impl OwnAdmin {
         }
     }
 
+    /// The lake's root keys: what a site replication's peers sign with
+    /// (core decision 0110). Never logged.
+    pub fn root(&self) -> &Credentials {
+        &self.root
+    }
+
     /// The admin user's keys, derived from the root keys.
     pub fn keys(&self) -> Credentials {
         derive(&self.root)

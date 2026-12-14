@@ -97,6 +97,10 @@
 #                       machine's pool while not all of its nodes are
 #                       approved, or once it was decommissioned and taken
 #                       out of the lake (compose/rustfs-drives.sh)
+#   QD_LAKE_MOVE_ROLE, QD_LAKE_MOVE_TARGETS  the core's, while the lake
+#                       moves into pools (core decision 0110): this
+#                       machine's side of the move (source or target) and
+#                       the target's nodes, for the gate's `peer` entry point
 #   QD_LAKE_PEER_BIND (127.0.0.1)  where RustFS's port 9000 is published
 #                       for the other nodes of the lake
 #   RUSTFS_BIND (0.0.0.0), RUSTFS_PORT (443)  the gate, the one port
@@ -241,6 +245,10 @@ services:
       QD_MACHINE_NAME: ${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}
       QD_LAKE_CHECK_URL: ${QD_LAKE_CHECK_URL:?set QD_LAKE_CHECK_URL to the core's lake check}
       QD_GATE_CHECK_EVERY: ${QD_GATE_CHECK_EVERY:-30}
+      # The core's, while the lake moves into pools (core decision 0110):
+      # this machine's side (source, target) and the target's nodes.
+      QD_LAKE_MOVE_ROLE: ${QD_LAKE_MOVE_ROLE:-}
+      QD_LAKE_MOVE_TARGETS: ${QD_LAKE_MOVE_TARGETS:-}
       # An upload takes what it takes.
       QD_GATE_READ_TIMEOUT: 0s
     # The master, as the host names it: the gate asks its lake check there.
@@ -260,8 +268,13 @@ services:
     networks:
       # On the lake's network also under the machine's name, as its
       # certificate says: the adapter reaches RustFS at https://<name>:9000.
+      # And as the move's two sites (core decision 0110), which RustFS's
+      # site replication reaches on the gate's `peer` entry point.
       lake:
-        aliases: ["${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}"]
+        aliases:
+          - "${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}"
+          - qd-move-source
+          - qd-move-target
       edge: {}
     healthcheck:
       # The dynamic file written for the certificate in use, by a live
