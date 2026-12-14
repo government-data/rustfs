@@ -76,8 +76,14 @@ echo "== (c) site replication through the gates"
 done
 touch "$D/writer-stopped") &
 t0=$(date +%s)
-a=$(adapter lake-1 PUT /move/replication)
-case "$a" in "200 "*'"replicating":true'*) ok "(c) PUT /move/replication" ;; *) ko "(c) start: ${a:0:300}"; logtail lake-1 10 ;; esac
+# A target that has just formed may answer the site replication's peer
+# calls 503 for a few seconds: the adapter says `retryable` and the core's
+# move takes the step again, as here (at most 5 tries, 3 s apart).
+for try in 1 2 3 4 5; do
+  a=$(adapter lake-1 PUT /move/replication)
+  case "$a" in "200 "*) break ;; *'"retryable":true'*) sleep 3 ;; *) break ;; esac
+done
+case "$a" in "200 "*'"replicating":true'*) ok "(c) PUT /move/replication (try $try)" ;; *) ko "(c) start: ${a:0:300}"; logtail lake-1 10 ;; esac
 a=$(adapter lake-1 PUT /move/replication)
 case "$a" in "200 "*) ok "(c) asked again: still one replication" ;; *) ko "(c) again: ${a:0:300}" ;; esac
 synced() { # equal objects and bytes of every bucket of the source
