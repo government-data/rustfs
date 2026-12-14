@@ -8,7 +8,8 @@
 #   (scope)    the admin user makes a warehouse (qd-lake) and a store
 #              (qd-store-*) bucket, and is refused any other bucket;
 #   (store)    the store's bucket, its versioning and its lifecycle (noncurrent
-#              versions expire after 1 day) answer 200, and 200 again; the
+#              versions expire after 1 day, expired delete markers go)
+#              answer 200, and 200 again; the
 #              lifecycle reads back with NoncurrentDays 1 (the backups bucket is also
 #              under object lock: tools/verify/rustfs_store_lock.sh);
 #   (user)     the store's user, with the bucket's policy, made and made again;
@@ -111,7 +112,7 @@ expect "(scope) the admin API: info" 200 "$(as admin GET '/rustfs/admin/v3/info'
 # (store), as src/store.rs makes it.
 XMLNS=http://s3.amazonaws.com/doc/2006-03-01/
 file versioning.xml "<VersioningConfiguration xmlns=\"$XMLNS\"><Status>Enabled</Status></VersioningConfiguration>"
-file lifecycle.xml "<LifecycleConfiguration xmlns=\"$XMLNS\"><Rule><ID>qd-noncurrent</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration></Rule></LifecycleConfiguration>"
+file lifecycle.xml "<LifecycleConfiguration xmlns=\"$XMLNS\"><Rule><ID>qd-noncurrent</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration></Rule></LifecycleConfiguration>"
 expect "(store) HEAD of a missing bucket" 404 "$(curl -s -o "$D/out" -w '%{http_code}' --max-time 15 -K "$D/admin.cfg" -I "$URL/$S")"
 for run in first again; do
   expect "(store, $run) the bucket" 200 "$(as admin PUT "/$S")"
