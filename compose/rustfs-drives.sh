@@ -168,7 +168,7 @@ fi
 export RUSTFS_VOLUMES
 echo "rustfs-drives: $DRIVES drive(s), RUSTFS_VOLUMES=$RUSTFS_VOLUMES" >&2
 
-# The console's sign-in with Quality Data (quality-sdk decision 0009,
+# The console's sign-in with Government Data (quality-sdk decision 0009,
 # amendment of 2026-11-30): on with the core's issuer (QD_OIDC_ISSUER) and
 # the client's secret (QD_RUSTFS_OIDC_SECRET_FILE), the URLs made from the
 # issuer's origin (the issuer is <origin>/api), and off otherwise. RustFS
@@ -204,7 +204,7 @@ if [ -n "$ISSUER" ] && [ -n "$SECRET_FILE" ] && [ -s "$SECRET_FILE" ]; then
   fi
 else
   export RUSTFS_IDENTITY_OPENID_ENABLE=off
-  echo "rustfs-drives: no OIDC issuer or client secret: the console's sign-in with Quality Data is off" >&2
+  echo "rustfs-drives: no OIDC issuer or client secret: the console's sign-in with Government Data is off" >&2
 fi
 
 exec /etc/qd/rustfs/tls.sh "$@"

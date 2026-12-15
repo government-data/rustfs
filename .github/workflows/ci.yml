@@ -137,9 +137,9 @@ jobs:
           if tools/package.sh 9.9.9; then echo "a version not module.yaml's was packaged"; exit 1; fi
       - name: The compose resolves
         env:
-          IMAGE_RUSTFS: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/quality-data/lake-rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
-          IMAGE_GATE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/quality-data/lake-rustfs/gate@sha256:24841fe2de7304c149343d877d2923b4c8800a38ba015dea9174c23b20e344a0
-          IMAGE_ADMIN: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/quality-data/lake-rustfs/admin@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          IMAGE_RUSTFS: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/government-data/lake-rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          IMAGE_GATE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/government-data/lake-rustfs/gate@sha256:24841fe2de7304c149343d877d2923b4c8800a38ba015dea9174c23b20e344a0
+          IMAGE_ADMIN: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/government-data/lake-rustfs/admin@sha256:0000000000000000000000000000000000000000000000000000000000000000
           RUSTFS_ACCESS_KEY: not-a-key
           RUSTFS_SECRET_KEY: not-a-secret
           QD_MACHINE_NAME: lake-1
@@ -147,7 +147,7 @@ jobs:
           QD_LAKE_CHECK_URL: https://lakegate.internal.example.test/api/internal/machines/lake/check
           QD_CORE_NAME: internal.example.test
           QD_CORE_ADDR: 10.80.0.10
-          QD_SECRETS_DIR: /opt/quality-data/lake-rustfs/secrets
+          QD_SECRETS_DIR: /opt/government-data/lake-rustfs/secrets
           QD_OIDC_ISSUER: https://qd.example.test/api
           QD_OIDC_HOST: qd.example.test
         run: |
@@ -163,7 +163,7 @@ jobs:
           docker compose --project-name lake-rustfs --file compose.yml config --format json \
             | jq -e '.services.rustfs.environment.RUSTFS_OBS_ENDPOINT == "http://gate:4318" and (.services.gate.ports | length == 1)'
           docker compose --project-name lake-rustfs --file compose.yml config --format json \
-            | jq -e '.secrets | to_entries | map(.value.file) | any(startswith("/opt/quality-data/lake-rustfs/secrets/"))'
+            | jq -e '.secrets | to_entries | map(.value.file) | any(startswith("/opt/government-data/lake-rustfs/secrets/"))'
           LAKE_DRIVES=4 LAKE_DATA=/srv/lake docker compose --project-name lake-rustfs --file compose.yml config --format json \
             | jq -e '.services.rustfs.volumes[0] | .type == "bind" and .source == "/srv/lake" and .target == "/data"'
       - name: The entrypoints parse

@@ -11,7 +11,7 @@ name: Release
 # fixed by a new version.
 #
 # GitHub's OIDC token is exchanged for the module's role
-# (`quality-data-publish-lake-rustfs`), which may push only to this module's
+# (`government-data-publish-lake-rustfs`), which may push only to this module's
 # admin repository; RustFS's mirror is never touched here. Nothing is written
 # to S3: the package reaches an index through `quality-sdk publish`.
 # The repository variables AWS_PUBLISH_ROLE and AWS_REGION name the role and
@@ -58,7 +58,7 @@ jobs:
       id-token: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      REPOSITORY: quality-data/lake-rustfs/admin
+      REPOSITORY: government-data/lake-rustfs/admin
     steps:
       - name: AWS credentials from the module's role
         id: aws
