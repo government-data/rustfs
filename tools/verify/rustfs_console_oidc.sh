@@ -57,7 +57,7 @@ node() {
     -e RUSTFS_IDENTITY_OPENID_SCOPES=openid,profile,email \
     -e RUSTFS_IDENTITY_OPENID_REDIRECT_URI=https://qd.invalid/rustfs/admin/v3/oidc/callback/default \
     -e RUSTFS_IDENTITY_OPENID_REDIRECT_URI_DYNAMIC=off \
-    -e RUSTFS_IDENTITY_OPENID_DISPLAY_NAME="Quality Data" \
+    -e RUSTFS_IDENTITY_OPENID_DISPLAY_NAME="Government Data" \
     -e RUSTFS_IDENTITY_OPENID_CLAIM_NAME=policy \
     -e RUSTFS_IDENTITY_OPENID_EMAIL_CLAIM=email -e RUSTFS_IDENTITY_OPENID_USERNAME_CLAIM=email \
     -e RUSTFS_OUTBOUND_ALLOW_ORIGINS=https://qd.invalid \

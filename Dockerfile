@@ -1,7 +1,7 @@
 # The lake admin adapter's image (core decision 0078, step 13, moved here
 # with the adapter): `lake-rustfs-admin` serving lake-admin/1 with mTLS, on a
 # distroless, non-root base. CI builds it and does not push it; a `v*` tag
-# pushes it to quality-data/lake-rustfs/admin (release.yml).
+# pushes it to government-data/lake-rustfs/admin (release.yml).
 #
 # Build context is the repository's root:
 #   docker build -t lake-rustfs-admin .

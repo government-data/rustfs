@@ -7,7 +7,7 @@ members = ["crates/lake-rustfs-admin"]
 edition = "2021"
 rust-version = "1.90"
 license = "MIT"
-authors = ["quality-data"]
+authors = ["government-data"]
 repository = "https://github.com/government-data/rustfs"
 
 [workspace.dependencies]
