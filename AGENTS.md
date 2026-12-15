@@ -1,12 +1,12 @@
 # AGENTS.md
 
 Instructions for coding agents working in this repository, the
-`lake-rustfs` module of Quality Data. Adapted from `quality-sdk`'s
+`lake-rustfs` module of Government Data. Adapted from `quality-sdk`'s
 `AGENTS.md`: the same way of working, for this repository.
 
 ## What this is
 
-`lake-rustfs` is an application module of Quality Data (quality-sdk
+`lake-rustfs` is an application module of Government Data (quality-sdk
 decision 0002): the lake on RustFS. It provides the capability `lake`
 (S3, Iceberg REST, STS, the gate's mTLS and `lake-admin/1`).
 

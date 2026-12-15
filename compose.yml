@@ -2,15 +2,15 @@
 # project `lake-rustfs` on the lake's machine (role `lake`):
 #
 #   docker compose --project-name lake-rustfs \
-#     --project-directory /opt/quality-data/lake-rustfs/current \
-#     --file /opt/quality-data/lake-rustfs/current/compose.yml \
-#     --env-file /opt/quality-data/lake-rustfs/.env up -d --no-build --wait
+#     --project-directory /opt/government-data/lake-rustfs/current \
+#     --file /opt/government-data/lake-rustfs/current/compose.yml \
+#     --env-file /opt/government-data/lake-rustfs/.env up -d --no-build --wait
 #
 # Every image comes from the signed index, by digest: IMAGE_RUSTFS is the
 # RustFS mirrored into this module's ECR repository
-# (quality-data/lake-rustfs/rustfs@sha256:69bd3c4d…c68c, RustFS 1.0.7),
+# (government-data/lake-rustfs/rustfs@sha256:69bd3c4d…c68c, RustFS 1.0.7),
 # IMAGE_GATE the Traefik mirrored beside it
-# (quality-data/lake-rustfs/gate@sha256:24841fe2…344a0, Traefik v3.7.13) and
+# (government-data/lake-rustfs/gate@sha256:24841fe2…344a0, Traefik v3.7.13) and
 # IMAGE_ADMIN the adapter this repository releases. Nothing is pulled from
 # Docker Hub.
 #
@@ -82,7 +82,7 @@
 # Optional:
 #   QD_OIDC_ISSUER, QD_OIDC_HOST  the core's OIDC provider and its host
 #                       (core 1.3.3 and later): with them RustFS's console
-#                       signs people in with Quality Data, through the client
+#                       signs people in with Government Data, through the client
 #                       `lake-rustfs` and the secret above (compose/rustfs-drives.sh;
 #                       quality-sdk decision 0009, amendment of 2026-11-30);
 #                       without them only the root keys sign in
@@ -186,14 +186,14 @@ services:
       RUSTFS_OBS_METER_INTERVAL: "30"
       QD_RUSTFS_TLS_SOURCE: /run/qd-node
       QD_RUSTFS_TLS_CHECK_EVERY: ${QD_RUSTFS_TLS_CHECK_EVERY:-30}
-      # The console's sign-in with Quality Data: rustfs-drives.sh turns it on
+      # The console's sign-in with Government Data: rustfs-drives.sh turns it on
       # with the issuer and the secret, and sets the URLs from the issuer.
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:-}
       QD_RUSTFS_OIDC_SECRET_FILE: /run/secrets/oidc-people-secret
       RUSTFS_IDENTITY_OPENID_CLIENT_ID: lake-rustfs
       RUSTFS_IDENTITY_OPENID_SCOPES: openid,profile,email
       RUSTFS_IDENTITY_OPENID_REDIRECT_URI_DYNAMIC: "off"
-      RUSTFS_IDENTITY_OPENID_DISPLAY_NAME: Quality Data
+      RUSTFS_IDENTITY_OPENID_DISPLAY_NAME: Government Data
       # The console's credentials last as long as the core's session at most
       # (its absolute ceiling, 12 h), not RustFS's default hour: an open frame
       # otherwise shows "session expired" while the shell is still signed in.

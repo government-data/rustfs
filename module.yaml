@@ -45,7 +45,7 @@ provides:
 # whatever its path; without it the console lists no bucket.
 route: { path: /rustfs, service: gate, port: 443, via: gate, s3: true }
 
-# People sign in to it with Quality Data through the module's own client
+# People sign in to it with Government Data through the module's own client
 # (`lake-rustfs`, its secret oidc-people-secret, handed to the lake roles).
 # Its claim `rustfs_policy` carries RustFS's own policies, by the actions a
 # person holds: RustFS has both before anyone makes a policy
@@ -85,8 +85,8 @@ permissions:
 
 # Seen in the apps menu by whoever may use the console (it hides the link
 # only; RustFS's policies decide what a person may do). The entry starts
-# the sign-in with Quality Data: RustFS 1.0.5's console never starts it by
-# itself (its login page shows a "Login with Quality Data" button), and its
+# the sign-in with Government Data: RustFS 1.0.5's console never starts it by
+# itself (its login page shows a "Login with Government Data" button), and its
 # authorize endpoint, after the core's sign-in, lands on the console signed
 # in.
 menu:

@@ -1,6 +1,6 @@
 # lake-rustfs
 
-The lake of Quality Data on [RustFS](https://github.com/rustfs/rustfs), as
+The lake of Government Data on [RustFS](https://github.com/rustfs/rustfs), as
 the `lake-rustfs` module: it provides the capability `lake` (S3, Iceberg
 REST, STS, the gate's mTLS and `lake-admin/1`) to the modules that require
 it.
@@ -46,11 +46,11 @@ tools/package.sh "$(yq -r .version module.yaml)"   # writes dist/
 ## Release
 
 A tag `v<version>`, equal to `module.yaml`'s `version`, pushes the
-adapter's image to `quality-data/lake-rustfs/admin:<version>` in ECR and
+adapter's image to `government-data/lake-rustfs/admin:<version>` in ECR and
 prints its digest; if that version is already there it pushes nothing. The
 package is built, kept as the run's artifact and its SHA-256 printed. RustFS
 itself is not built here: it is the mirrored image in
-`quality-data/lake-rustfs/rustfs`, pinned by digest.
+`government-data/lake-rustfs/rustfs`, pinned by digest.
 
 ## License
 
