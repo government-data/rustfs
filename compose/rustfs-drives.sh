@@ -1,12 +1,14 @@
 #!/bin/sh
-# RustFS's drives on one node (core decision 0091, point 3), and its
+# RustFS's drives and pools (core decision 0091, point 3), and its
 # console's sign-in: the first entrypoint of the service `rustfs` in
 # compose.yml, before rustfs-tls.sh.
 #
 # LAKE_DRIVES is how many drives the node has, each a disk of its own:
 #   1 (the default)  RustFS keeps its data in /data itself (RUSTFS_VOLUMES
-#                    /data). Allowed, but such a node never grows in place:
-#                    RustFS refuses more drives or an added pool beside it.
+#                    /data), or in /data/1 when that is a disk of its own
+#                    (the node agent's drives, QD_DRIVES_DIR). Allowed, but
+#                    such a node never grows in place: RustFS refuses more
+#                    drives or an added pool beside it.
 #   N, 2 or more     RustFS keeps its data in /data/1 to /data/N
 #                    (RUSTFS_VOLUMES /data/{1...N}), one erasure-coded set,
 #                    to which a pool of new nodes can later be added. Four
@@ -15,30 +17,152 @@
 # changes. Each /data/<n> must be a mount point of its own (LAKE_DATA in
 # compose.yml), as RustFS refuses two drives on one disk; this script says
 # which one is not, before RustFS does.
+#
+# QD_LAKE_POOLS, from the core once the lake has more than one pool, is
+# every pool of the lake in order, the same on every node, space-separated,
+# each `<node>[,<node>…]:<drives of each node>` (`lake-1:4 lake-2:4
+# lake-3,lake-4:1`). The nodes of a pool of several are one name with
+# consecutive numbers (lake-3, lake-4), as RustFS names a pool by one
+# pattern (`https://lake-{3...4}:9000/data/1`; tools/verify/rustfs_pools.sh).
+# Then every drive is named by URL on RustFS's own port, which its peers
+# reach directly (QD_LAKE_PEER_BIND in compose.yml), and the nodes require
+# each other's machine certificate (RUSTFS_SERVER_MTLS_ENABLE, the CA
+# trusted and the certificate presented: rustfs-tls.sh). This machine must
+# be in one pool, with its LAKE_DRIVES. A pool is never taken out of the
+# list: RustFS refuses to start without one it formatted.
+#
+# QD_LAKE_POOL_WAITING, from the core, names this machine's pool while not
+# every node of it is approved: RustFS does not start (a pool forms with
+# all of its nodes at once) and the container waits, healthy, until the
+# core hands the lake's pools with it (`drives.sh health`).
+#
+# QD_LAKE_POOL_REMOVED, from the core, names this machine's pool once it
+# was decommissioned and taken out of the lake (core decision 0108): every
+# object is on the other pools, which no longer name it. RustFS does not
+# start, the container stays healthy, and the machine waits to be retired;
+# its drives keep what RustFS left (nothing of the lake's).
+#
+# QD_LAKE_DRBD=1, from the node agent (core decision 0109): the machine's
+# one data disk is a DRBD peer, mounted as /data/1 only while this machine
+# holds the lake (DRBD's primary, by drbd-reactor's promoter). Until the
+# DRBD file system's marker is in /data/1, RustFS does not start and the
+# container waits, healthy: a secondary's RustFS never writes beside the
+# lake. The promoter restarts this container once the disk is mounted, and
+# stops it before unmounting it.
 set -eu
 DRIVES=${LAKE_DRIVES:-1}
+PORT=9000
+WAITING_MARK=/tmp/qd-pool-waiting
+DRBD_MARK=.qd-lake-drbd
 
 fail() {
   echo "rustfs-drives: $*" >&2
   exit 1
 }
 
+# `drives.sh health`: RustFS answers on its port, or the node waits for its
+# pool.
+if [ "${1:-}" = health ]; then
+  [ -e "$WAITING_MARK" ] && exit 0
+  exec nc -z 127.0.0.1 "$PORT"
+fi
+
 case "$DRIVES" in
   '' | *[!0-9]* | 0*) fail "LAKE_DRIVES is $DRIVES: it must be 1 or more" ;;
 esac
 [ "$DRIVES" -le 32 ] || fail "LAKE_DRIVES is $DRIVES: at most 32 drives on one node"
 
-if [ "$DRIVES" = 1 ]; then
-  RUSTFS_VOLUMES=/data
-else
-  parent=$(stat -c %d /data)
+# Whether /data/<n> is a disk of its own (another device than /data).
+own_disk() { [ -d "/data/$1" ] && [ "$(stat -c %d "/data/$1")" != "$(stat -c %d /data)" ]; }
+
+check_drives() {
   n=1
   while [ "$n" -le "$DRIVES" ]; do
     [ -d "/data/$n" ] || fail "LAKE_DRIVES is $DRIVES but there is no drive $n (/data/$n)"
-    [ "$(stat -c %d "/data/$n")" != "$parent" ] ||
-      fail "drive $n (/data/$n) is not a disk of its own: mount one there"
+    own_disk "$n" || fail "drive $n (/data/$n) is not a disk of its own: mount one there"
     n=$((n + 1))
   done
+}
+
+# The drives' part of a URL: /data/1, or /data/{1...N}.
+drive_path() {
+  if [ "$1" = 1 ]; then echo /data/1; else echo "/data/{1...$1}"; fi
+}
+
+# One pool's pattern from `<node>[,<node>…]:<drives>`; sets IN_POOL when
+# this machine is one of its nodes.
+pool_pattern() {
+  spec=$1
+  nodes=${spec%:*}
+  drives=${spec##*:}
+  [ "$nodes" != "$spec" ] || fail "a pool of QD_LAKE_POOLS has no drives: $spec"
+  case "$drives" in '' | *[!0-9]* | 0*) fail "a pool of QD_LAKE_POOLS has bad drives: $spec" ;; esac
+  case "$nodes" in
+  *,*)
+    first=${nodes%%,*}
+    prefix=$(printf '%s' "$first" | sed 's/[0-9]*$//')
+    from=${first#"$prefix"}
+    [ -n "$prefix" ] && [ -n "$from" ] || fail "a pool's nodes are not numbered: $nodes"
+    case "$from" in 0?*) fail "a pool's node is numbered with a leading zero: $first" ;; esac
+    want=$from
+    old_ifs=$IFS
+    IFS=,
+    for node in $nodes; do
+      [ "$node" = "$prefix$want" ] || fail "a pool's nodes are not one name with consecutive numbers: $nodes"
+      [ "$node" != "$QD_MACHINE_NAME" ] || IN_POOL=$drives
+      want=$((want + 1))
+    done
+    IFS=$old_ifs
+    host="$prefix{$from...$((want - 1))}"
+    ;;
+  *)
+    [ "$drives" -ge 2 ] || fail "a pool of one node needs two drives or more: $spec"
+    host=$nodes
+    [ "$nodes" != "$QD_MACHINE_NAME" ] || IN_POOL=$drives
+    ;;
+  esac
+  echo "https://$host:$PORT$(drive_path "$drives")"
+}
+
+if [ -n "${QD_LAKE_POOL_REMOVED:-}" ]; then
+  : >"$WAITING_MARK"
+  echo "rustfs-drives: this machine's pool ${QD_LAKE_POOL_REMOVED} was decommissioned and is out of the lake: RustFS does not start; retire the machine" >&2
+  exec sleep 2147483647
+fi
+
+if [ "${QD_LAKE_DRBD:-}" = 1 ] && [ ! -e "/data/1/$DRBD_MARK" ]; then
+  : >"$WAITING_MARK"
+  echo "rustfs-drives: the lake's disk is a DRBD peer and not this machine's now (a secondary): RustFS waits; drbd-reactor restarts it once this machine holds the lake" >&2
+  exec sleep 2147483647
+fi
+rm -f "$WAITING_MARK"
+
+if [ -n "${QD_LAKE_POOL_WAITING:-}" ]; then
+  : >"$WAITING_MARK"
+  echo "rustfs-drives: this machine is in pool ${QD_LAKE_POOL_WAITING}, which waits for its other nodes: RustFS starts once every node of it is approved" >&2
+  exec sleep 2147483647
+fi
+
+if [ -n "${QD_LAKE_POOLS:-}" ]; then
+  : "${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}"
+  RUSTFS_VOLUMES=''
+  IN_POOL=''
+  for spec in $QD_LAKE_POOLS; do
+    # (pool_pattern sets IN_POOL in this shell: not in a command substitution.)
+    pool_pattern "$spec" >/tmp/qd-pool-pattern
+    RUSTFS_VOLUMES="${RUSTFS_VOLUMES:+$RUSTFS_VOLUMES }$(cat /tmp/qd-pool-pattern)"
+  done
+  rm -f /tmp/qd-pool-pattern
+  [ -n "$IN_POOL" ] || fail "this machine ($QD_MACHINE_NAME) is in none of the lake's pools: $QD_LAKE_POOLS"
+  [ "$IN_POOL" = "$DRIVES" ] || fail "the lake's pools give this machine $IN_POOL drive(s); it has $DRIVES (LAKE_DRIVES)"
+  check_drives
+  # The nodes reach each other directly, each presenting its machine
+  # certificate and requiring the others' (rustfs-tls.sh).
+  export RUSTFS_SERVER_MTLS_ENABLE=1 QD_RUSTFS_TLS_TRUST_CA=1 QD_RUSTFS_TLS_CLIENT=1
+elif [ "$DRIVES" = 1 ]; then
+  if own_disk 1; then RUSTFS_VOLUMES=/data/1; else RUSTFS_VOLUMES=/data; fi
+else
+  check_drives
   RUSTFS_VOLUMES="/data/{1...$DRIVES}"
 fi
 export RUSTFS_VOLUMES

@@ -90,8 +90,8 @@ async fn refused_keys_no_keys_and_a_lake_not_reached_are_told_apart() {
 }
 
 #[tokio::test]
-async fn a_missing_warehouse_is_made_then_its_table_bucket() {
-    let (port, seen) = gate(vec![MISSING, OK, OK]);
+async fn a_missing_warehouse_is_made_then_its_table_bucket_versioning_and_lifecycle() {
+    let (port, seen) = gate(vec![MISSING, OK, OK, OK, OK]);
     let made = warehouse::ensure(&lake(port), W, &keys(SOURCE_SECRET)).await;
     assert_eq!(made, WarehouseOutcome::Made);
     assert_eq!(
@@ -100,21 +100,40 @@ async fn a_missing_warehouse_is_made_then_its_table_bucket() {
             format!("head /{W} http/1.1"),
             format!("put /{W} http/1.1"),
             format!("put /iceberg/v1/buckets/{W} http/1.1"),
+            format!("put /{W}?versioning= http/1.1"),
+            format!("put /{W}?lifecycle= http/1.1"),
         ]
     );
+    let bodies: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| s.body.clone())
+        .collect();
+    assert!(
+        bodies[3].contains("<Status>Enabled</Status>"),
+        "{}",
+        bodies[3]
+    );
+    assert!(
+        bodies[4].contains("<NoncurrentDays>7</NoncurrentDays>"),
+        "{}",
+        bodies[4]
+    );
+    assert!(bodies[4].contains("<ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker>"));
     for s in seen.lock().unwrap().iter() {
         assert!(s
             .head
             .contains("authorization: aws4-hmac-sha256 credential=qd-platform-admin/"));
         assert!(!s.head.contains(SOURCE_SECRET));
     }
-    let (port, seen) = gate(vec![OK, OK]);
+    let (port, seen) = gate(vec![OK, OK, OK, OK]);
     let there = warehouse::ensure(&lake(port), W, &keys(SOURCE_SECRET)).await;
     assert_eq!(there, WarehouseOutcome::Present);
     assert_eq!(
         lines(&seen).len(),
-        2,
-        "not made again; its table bucket asked"
+        4,
+        "not made again; its table bucket, versioning and lifecycle set again"
     );
 }
 
@@ -137,6 +156,13 @@ async fn a_refused_warehouse_step_says_which() {
         detail: "HTTP 400".into(),
     };
     assert_eq!(failed, tables);
+    let (port, _) = gate(vec![OK, OK, ("501 Not Implemented", "")]);
+    let failed = warehouse::ensure(&lake(port), W, &keys(SOURCE_SECRET)).await;
+    let versioning = WarehouseOutcome::Failed {
+        step: "source_versioning".into(),
+        detail: "HTTP 501".into(),
+    };
+    assert_eq!(failed, versioning);
 }
 
 fn target(pool: bool) -> ReplicaTarget {
@@ -251,7 +277,7 @@ async fn served(port: u16) -> lake_contract::admin_wire::AdminClient {
 #[tokio::test]
 async fn the_keys_come_in_headers_and_an_operation_without_them_is_invalid() {
     use contracts::lake_admin::{headers, paths};
-    let (port, seen) = gate(vec![MISSING, OK, OK, OK, OK]);
+    let (port, seen) = gate(vec![MISSING, OK, OK, OK, OK, OK, OK, OK, OK]);
     let core = served(port).await;
     let (status, body) = core.call("GET", &paths::health(), None).await;
     assert_eq!((status, body["state"].clone()), (200, "no_keys".into()));
@@ -282,7 +308,7 @@ async fn the_keys_come_in_headers_and_an_operation_without_them_is_invalid() {
         (400, "invalid".into()),
         "no replica keys"
     );
-    assert_eq!(lines(&seen).len(), 5);
+    assert_eq!(lines(&seen).len(), 9);
 }
 
 #[tokio::test]

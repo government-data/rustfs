@@ -90,7 +90,7 @@ permissions:
 # authorize endpoint, after the core's sign-in, lands on the console signed
 # in.
 menu:
-  label: { en: Lake console, es: Consola del lago }
+  label: { en: Lake, es: Lago }
   path:
     en: /rustfs/admin/v3/oidc/authorize/default
     es: /rustfs/admin/v3/oidc/authorize/default
@@ -120,12 +120,16 @@ menu:
 secrets:
   uid: 10001
 
-# The main lake and its replica each run RustFS, its gate and the adapter on
-# their own machines, with their own keys: each role is the machine role a
-# joined machine's certificate carries, and gets the images and files of the
-# services it lists (quality-sdk decision 0013). Every machine of a lake is
-# updated together, in a planned short stop (`all`). A lake may be one node,
-# of one drive or of several (compose.yml, LAKE_DRIVES).
+# The main lake and its replicas each run RustFS, its gate and the adapter on
+# their own machines: each role is the machine role a joined machine's
+# certificate carries, and gets the images and files of the services it
+# lists (quality-sdk decision 0013). Every machine of a lake is updated
+# together, in a planned short stop (`all`). A lake machine joined with its
+# one data disk under DRBD (core decision 0109) holds the lake's disk, a
+# replica a synchronous copy of it with the same keys: RustFS runs only on
+# the one holding the lake (the primary), the others wait (QD_LAKE_DRBD), and
+# the lake is reached by its stable name `qd-lake`. A lake may also be one
+# node of several drives with pools (compose.yml, LAKE_DRIVES; 0108).
 topology:
   roles:
     - name: lake
@@ -141,10 +145,11 @@ health:
   services: [rustfs, gate, admin]
 
 # RustFS's data is the module's: kept on remove, deleted only by purge. It is
-# critical, and an in-sync replica is its backup (`backup: replica`). The
-# replica is optional: with one configured, an update of this module goes
-# ahead only when the core says it is in sync and every node is healthy;
-# with none, the agent backs the volume up with a checked copy first, as any
+# critical (`backup: replica`). With a bucket-replicated replica (the older
+# path, without DRBD), an update goes ahead only when the core says it is in
+# sync and every node is healthy; with none, or with the lake on DRBD (whose
+# replicas copy every write, deletions and mistakes included, so they are no
+# backup), the agent backs the volume up with a checked copy first, as any
 # critical volume (quality-sdk decision 0012). Every drive is under /data.
 # The adapter keeps no data.
 data:

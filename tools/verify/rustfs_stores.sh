@@ -8,8 +8,10 @@
 #   (scope)    the admin user makes a warehouse (qd-lake) and a store
 #              (qd-store-*) bucket, and is refused any other bucket;
 #   (store)    the store's bucket, its versioning and its lifecycle (noncurrent
-#              versions expire after 1 day) answer 200, and 200 again; the
-#              lifecycle reads back with NoncurrentDays 1; no object lock;
+#              versions expire after 1 day, expired delete markers go)
+#              answer 200, and 200 again; the
+#              lifecycle reads back with NoncurrentDays 1 (the backups bucket is also
+#              under object lock: tools/verify/rustfs_store_lock.sh);
 #   (user)     the store's user, with the bucket's policy, made and made again;
 #   (inside)   with its keys: put, overwrite (a noncurrent version kept),
 #              get, list, delete in its bucket;
@@ -25,7 +27,7 @@
 # Needs docker, curl 7.75 or later (--aws-sigv4) and openssl.
 set -u
 export LC_ALL=C
-IMAGE=${RUSTFS_IMAGE:-rustfs/rustfs:1.0.5}
+IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
 docker image inspect "$IMAGE" -f 'image: {{index .RepoDigests 0}}' 2>/dev/null || echo "image: $IMAGE"
 P=qd-verify-stores
 WAIT=${QD_VERIFY_WAIT:-60}
@@ -110,7 +112,7 @@ expect "(scope) the admin API: info" 200 "$(as admin GET '/rustfs/admin/v3/info'
 # (store), as src/store.rs makes it.
 XMLNS=http://s3.amazonaws.com/doc/2006-03-01/
 file versioning.xml "<VersioningConfiguration xmlns=\"$XMLNS\"><Status>Enabled</Status></VersioningConfiguration>"
-file lifecycle.xml "<LifecycleConfiguration xmlns=\"$XMLNS\"><Rule><ID>qd-noncurrent</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration></Rule></LifecycleConfiguration>"
+file lifecycle.xml "<LifecycleConfiguration xmlns=\"$XMLNS\"><Rule><ID>qd-noncurrent</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration></Rule></LifecycleConfiguration>"
 expect "(store) HEAD of a missing bucket" 404 "$(curl -s -o "$D/out" -w '%{http_code}' --max-time 15 -K "$D/admin.cfg" -I "$URL/$S")"
 for run in first again; do
   expect "(store, $run) the bucket" 200 "$(as admin PUT "/$S")"

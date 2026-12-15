@@ -16,7 +16,7 @@ use contracts::lake_admin::{Credentials, ReplicaTarget, ReplicationState, Replic
 use crate::rustfs::{call, Call, Rustfs};
 use crate::warehouse::passed;
 
-const S3_XMLNS: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
+pub(crate) const S3_XMLNS: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
 /// The rule's id, so a person reading the bucket knows whose it is.
 pub const RULE_ID: &str = "qd-replica";
 /// The lifecycle rule's id.
@@ -84,13 +84,15 @@ pub fn lifecycle_xml() -> String {
     lifecycle_days_xml(SOURCE_NONCURRENT_DAYS)
 }
 
-/// Noncurrent versions expire after `days`.
+/// Noncurrent versions expire after `days`, and a delete marker left with
+/// no version behind it goes (RustFS 1.0.7 takes both in one rule).
 pub fn lifecycle_days_xml(days: u32) -> String {
     format!(
         "<LifecycleConfiguration xmlns=\"{S3_XMLNS}\"><Rule><ID>{LIFECYCLE_ID}</ID>\
-         <Filter><Prefix></Prefix></Filter><Status>Enabled</Status><NoncurrentVersionExpiration>\
-         <NoncurrentDays>{days}</NoncurrentDays></NoncurrentVersionExpiration>\
-         </Rule></LifecycleConfiguration>"
+         <Filter><Prefix></Prefix></Filter><Status>Enabled</Status><Expiration>\
+         <ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration>\
+         <NoncurrentVersionExpiration><NoncurrentDays>{days}</NoncurrentDays>\
+         </NoncurrentVersionExpiration></Rule></LifecycleConfiguration>"
     )
 }
 
@@ -272,6 +274,9 @@ mod tests {
     fn the_bodies_say_what_was_ruled() {
         assert!(retention_xml().contains("<Mode>COMPLIANCE</Mode><Days>30</Days>"));
         assert!(lifecycle_xml().contains("<NoncurrentDays>7</NoncurrentDays>"));
+        assert!(
+            lifecycle_xml().contains("<ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker>")
+        );
         assert!(versioning_xml().contains("<Status>Enabled</Status>"));
         let rule = rule_xml("arn:minio:replication:us-east-1:x:qd-lake");
         assert!(rule.contains("<DeleteMarkerReplication><Status>Disabled</Status>"));

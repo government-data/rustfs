@@ -6,8 +6,10 @@
 //! /credentials/store`, quality-sdk decision 0019). The lake's admin keys
 //! come in their header (`contracts::lake_admin::headers`), held for that
 //! call alone, or are the adapter's own admin user's when the header did
-//! not come; none is logged. The other operations (the managed policies, the other kinds of
-//! credentials and the pools) answer `404 unknown` until their steps.
+//! not come; none is logged. The lake's pools and their decommission are
+//! [`crate::pools`]'s (core decision 0108). The other operations (the
+//! managed policies, the other kinds of credentials, a pool's layout)
+//! answer `404 unknown` until their steps.
 
 use std::sync::Arc;
 
@@ -17,7 +19,7 @@ use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use contracts::lake_admin::{
     self as wire, headers, CredentialKind, Credentials, CredentialsRequest, ErrorBody, ErrorCode,
@@ -26,7 +28,10 @@ use contracts::LakeGrant;
 
 use crate::rustfs::Rustfs;
 use crate::tls::Peer;
-use crate::{credentials, health, own_admin, policy, replication, store, warehouse};
+use crate::{
+    credentials, health, lake_move, move_wire, own_admin, policy, pool_wire, pools, rebalance,
+    replication, store, warehouse,
+};
 
 /// The replica's root keys, for `PUT /warehouses/{name}/replication`
 /// (core decision 0078, amendment of 2026-12-01): the adapter derives the
@@ -67,6 +72,48 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
             &wire::paths::store("{bucket}"),
             put(ensure_store).fallback(unserved),
         )
+        .route(
+            pool_wire::POOLS_STATE,
+            get(pools::state_route).fallback(unserved),
+        )
+        .route(
+            pool_wire::POOL_DECOMMISSION,
+            post(pools::decommission_route).fallback(unserved),
+        )
+        .route(
+            pool_wire::POOL_DECOMMISSION_CANCEL,
+            post(pools::cancel_route).fallback(unserved),
+        )
+        .route(
+            move_wire::MOVE_INVENTORY,
+            get(lake_move::inventory_route).fallback(unserved),
+        )
+        .route(
+            move_wire::MOVE_REPLICATION,
+            put(lake_move::start_route)
+                .merge(delete(lake_move::stop_route))
+                .fallback(unserved),
+        )
+        .route(
+            move_wire::MOVE_PRESENT,
+            post(lake_move::present_route).fallback(unserved),
+        )
+        .route(
+            move_wire::MOVE_SETTLE,
+            post(lake_move::settle_route).fallback(unserved),
+        )
+        .route(
+            move_wire::REBALANCE_START,
+            post(rebalance::start_route).fallback(unserved),
+        )
+        .route(
+            move_wire::REBALANCE_STATUS,
+            get(rebalance::status_route).fallback(unserved),
+        )
+        .route(
+            move_wire::REBALANCE_STOP,
+            post(rebalance::stop_route).fallback(unserved),
+        )
         .fallback(unserved)
         .layer(middleware::from_fn(caller_check))
         .with_state(lake)
@@ -98,7 +145,11 @@ fn needed(map: &HeaderMap, header: &str, what: &str) -> Result<Credentials, Erro
 
 /// The lake's admin keys: those in their header if it came, else the
 /// adapter's own admin user's (made on first use), else `400`.
-async fn admin(lake: &Rustfs, map: &HeaderMap, what: &str) -> Result<Credentials, Error> {
+pub(crate) async fn admin(
+    lake: &Rustfs,
+    map: &HeaderMap,
+    what: &str,
+) -> Result<Credentials, Error> {
     if let Some(keys) = keys(map, headers::ADMIN_KEYS, what)? {
         return Ok(keys);
     }
@@ -108,8 +159,23 @@ async fn admin(lake: &Rustfs, map: &HeaderMap, what: &str) -> Result<Credentials
     };
     own.ensured(lake).await.map_err(|failed| {
         let message = format!("{what}: own admin user: {}: {}", failed.step, failed.detail);
-        Error::new(ErrorCode::Lake, message)
+        Error::new(not_serving_or_lake(&failed.detail), message)
     })
+}
+
+/// `unavailable` when RustFS does not serve yet (no answer, or the gate's
+/// 502/503/504: on a DRBD lake RustFS waits until its machine holds the
+/// lake, a minute or two after the machine is approved), so the core and
+/// the agent ask again; `lake` for any answer RustFS itself gave.
+fn not_serving_or_lake(detail: &str) -> ErrorCode {
+    let status = detail
+        .strip_prefix("HTTP ")
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|s| s.parse::<u16>().ok());
+    match status {
+        None | Some(502..=504) => ErrorCode::Unavailable,
+        Some(_) => ErrorCode::Lake,
+    }
 }
 
 /// A warehouse's name as a bucket's: 3 to 63 of `a-z`, `0-9`, `-`, `.`.
@@ -128,7 +194,7 @@ fn checked(name: &str, what: &str) -> Result<(), Error> {
     }
 }
 
-fn body<T: serde::de::DeserializeOwned>(bytes: &Bytes, what: &str) -> Result<T, Error> {
+pub(crate) fn body<T: serde::de::DeserializeOwned>(bytes: &Bytes, what: &str) -> Result<T, Error> {
     serde_json::from_slice(bytes)
         .map_err(|e| Error::new(ErrorCode::Invalid, format!("{what}: {e}")))
 }
@@ -326,7 +392,10 @@ async fn caller_check(
     next: Next,
 ) -> Response {
     let operation = format!("{} {}", request.method(), request.uri().path());
-    let response = if peer.role.as_deref() == Some(CALLER_ROLE) {
+    let response = if peer.revoked {
+        let message = format!("{operation}: a revoked certificate");
+        Error::new(ErrorCode::Refused, message).into_response()
+    } else if peer.role.as_deref() == Some(CALLER_ROLE) {
         next.run(request).await
     } else {
         let message = format!("{operation}: not the core server's certificate");
@@ -371,5 +440,33 @@ impl IntoResponse for Error {
         let status =
             StatusCode::from_u16(self.0.code.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         (status, Json(self.0)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lake_not_serving_yet_is_unavailable_and_its_own_answers_are_the_lakes() {
+        for detail in [
+            "HTTP 502",
+            "HTTP 503 ServiceUnavailable",
+            "HTTP 504",
+            "error sending request: connection refused",
+        ] {
+            assert_eq!(
+                not_serving_or_lake(detail),
+                ErrorCode::Unavailable,
+                "{detail}"
+            );
+        }
+        for detail in [
+            "HTTP 403 AccessDenied",
+            "HTTP 400 InvalidArgument",
+            "HTTP 500",
+        ] {
+            assert_eq!(not_serving_or_lake(detail), ErrorCode::Lake, "{detail}");
+        }
     }
 }

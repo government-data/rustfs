@@ -15,6 +15,9 @@
 //!   the adapter makes and keeps its own admin user from them
 //!   (quality-sdk decision 0019, Open 1) and signs with it every call that
 //!   brings no admin keys; not given, each call must bring them;
+//! - `QD_LAKE_ADMIN_CHECK_ADDR`: the gate's check of the backups path
+//!   (`0.0.0.0:9021`, plain HTTP on the lake's own network; `off` none):
+//!   the installation's revoked certificates ([`lake_rustfs_admin::revoked`]);
 //! - `RUST_LOG`: the level (`info`). Lines are JSON; none holds a key, a
 //!   secret, a policy or a body.
 //!
@@ -33,7 +36,7 @@ async fn main() -> std::process::ExitCode {
         .init();
     let addr = std::env::var("QD_LAKE_ADMIN_ADDR").unwrap_or_else(|_| "0.0.0.0:9020".into());
     let dir = std::env::var("QD_LAKE_ADMIN_TLS_DIR").unwrap_or_else(|_| "/run/qd-node".into());
-    let certs = Arc::new(Certs::from_dir(dir));
+    let certs = Arc::new(Certs::from_dir(dir.clone()));
     if let Err(e) = certs.config() {
         tracing::error!(error = %e, "the adapter's certificate");
         return std::process::ExitCode::FAILURE;
@@ -60,6 +63,21 @@ async fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
+    let check = std::env::var("QD_LAKE_ADMIN_CHECK_ADDR").unwrap_or_else(|_| "0.0.0.0:9021".into());
+    if check != "off" {
+        let Ok(check_addr) = check.parse() else {
+            tracing::error!(%check, "QD_LAKE_ADMIN_CHECK_ADDR is not address:port");
+            return std::process::ExitCode::FAILURE;
+        };
+        let list_dir = std::path::PathBuf::from(&dir);
+        tokio::spawn(async move {
+            tracing::info!(addr = %check_addr, "serving the backups path's check");
+            if let Err(e) = lake_rustfs_admin::revoked::serve(check_addr, list_dir, stopped()).await
+            {
+                tracing::error!(error = %e, "the backups path's check");
+            }
+        });
+    }
     tracing::info!(%addr, "serving lake-admin/1");
     match serve(tcp, certs, lake, stopped()).await {
         Ok(()) => std::process::ExitCode::SUCCESS,

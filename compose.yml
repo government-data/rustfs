@@ -8,9 +8,9 @@
 #
 # Every image comes from the signed index, by digest: IMAGE_RUSTFS is the
 # RustFS mirrored into this module's ECR repository
-# (quality-data/lake-rustfs/rustfs@sha256:b81d16a9…1d74, RustFS 1.0.5),
+# (quality-data/lake-rustfs/rustfs@sha256:69bd3c4d…c68c, RustFS 1.0.7),
 # IMAGE_GATE the Traefik mirrored beside it
-# (quality-data/lake-rustfs/gate@sha256:31267173…f372d, Traefik v3.6.25) and
+# (quality-data/lake-rustfs/gate@sha256:24841fe2…344a0, Traefik v3.7.13) and
 # IMAGE_ADMIN the adapter this repository releases. Nothing is pulled from
 # Docker Hub.
 #
@@ -19,17 +19,32 @@
 # - `rustfs` serves HTTPS only, with the machine's certificate
 #   (compose/rustfs-tls.sh, renewed without a restart), on a network of its
 #   own with the gate and the adapter: it publishes no port and does not
-#   require client certificates itself; the gate does. Its drives are
-#   LAKE_DRIVES (compose/rustfs-drives.sh): one by default, in the volume
-#   `rustfs-data`, or several, each a disk of its own mounted under
-#   LAKE_DATA as 1, 2, …, so that the node can later take a pool beside it.
-#   A one-drive node never grows in place.
+#   require client certificates of anyone but the gate (RUSTFS_MTLS); the
+#   gate does. Its drives are LAKE_DRIVES (compose/rustfs-drives.sh): one
+#   by default, in the volume `rustfs-data`, or several, each a disk of its
+#   own mounted under LAKE_DATA as 1, 2, …, so that the node can later take
+#   a pool beside it. The node agent's drives (QD_DRIVES in QD_DRIVES_DIR,
+#   the disks qd-join formatted and mounted) are taken when LAKE_* are not
+#   set. A one-drive node never grows in place. A lake of several pools
+#   (QD_LAKE_POOLS) is one RustFS over every pool's nodes: they reach each
+#   other on RustFS's own port, 9000, published on QD_LAKE_PEER_BIND (the
+#   core sets 0.0.0.0 then; the host's loopback alone otherwise), each
+#   requiring the others' machine certificate. RustFS resolves the
+#   machine's own name to its loopback, as a pool's node must to know its
+#   own drives.
 # - `gate`, the machine's one way in, on its one published port, RUSTFS_PORT
 #   (443; decision 0091, rulings 71 and 72; compose/lake-gate.sh). Under
 #   the machine's name: S3, STS, the Iceberg REST catalog and the console
 #   under /rustfs/console; it requires a client certificate of the
 #   installation's CA and asks the core before each request whether that
 #   machine may pass (QD_LAKE_CHECK_URL); with the core down nothing passes.
+#   One path is not asked: the installation's backups bucket
+#   (qd-store-core-backups, path style), which a new master reads while the
+#   core is what it restores (sdk decision 0034); the adapter's check of the
+#   node agent's revoked certificates (refused without that list) and
+#   RustFS's signature with that bucket's one user guard it. The bucket is
+#   under object lock (COMPLIANCE, QD_BACKUPS_LOCK_DAYS, 30): no one, root
+#   and console administrators included, deletes a version before its date.
 #   Under `admin.<machine name>` (by SNI): the adapter, passed through as
 #   TCP and never terminated, so the adapter's own mTLS sees the caller.
 #   On the lake's networks alone, port 4318: RustFS's OTLP metrics push,
@@ -71,15 +86,26 @@
 #                       `lake-rustfs` and the secret above (compose/rustfs-drives.sh;
 #                       quality-sdk decision 0009, amendment of 2026-11-30);
 #                       without them only the root keys sign in
-#   LAKE_DRIVES (1)     how many drives; never changed once the lake holds
-#                       data
-#   LAKE_DATA           with LAKE_DRIVES 2 or more: the host directory where
-#                       each drive's disk is mounted, as 1 to LAKE_DRIVES,
-#                       owned by uid 10001 (default: the volume rustfs-data,
-#                       for one drive)
+#   LAKE_DRIVES (QD_DRIVES, else 1)  how many drives; never changed once the
+#                       lake holds data
+#   LAKE_DATA (QD_DRIVES_DIR)  the host directory where each drive's disk is
+#                       mounted, as 1 to LAKE_DRIVES, owned by uid 10001
+#                       (default: the volume rustfs-data, for one drive)
+#   QD_DRIVES, QD_DRIVES_DIR  the node agent's: the disks qd-join prepared
+#   QD_LAKE_POOLS, QD_LAKE_POOL_WAITING, QD_LAKE_POOL_REMOVED  the core's:
+#                       the lake's pools once it has more than one, this
+#                       machine's pool while not all of its nodes are
+#                       approved, or once it was decommissioned and taken
+#                       out of the lake (compose/rustfs-drives.sh)
+#   QD_LAKE_MOVE_ROLE, QD_LAKE_MOVE_TARGETS  the core's, while the lake
+#                       moves into pools (core decision 0110): this
+#                       machine's side of the move (source or target) and
+#                       the target's nodes, for the gate's `peer` entry point
+#   QD_LAKE_PEER_BIND (127.0.0.1)  where RustFS's port 9000 is published
+#                       for the other nodes of the lake
 #   RUSTFS_BIND (0.0.0.0), RUSTFS_PORT (443)  the gate, the one port
 #   RUSTFS_METRICS (true)  RustFS's OTLP metrics push every 30 s
-#   RUSTFS_MTLS (0), RUSTFS_LOG_LEVEL (warn,s3s::ops=off), LAKE_ADMIN_LOG (info),
+#   RUSTFS_MTLS (1), RUSTFS_LOG_LEVEL (warn,s3s::ops=off), LAKE_ADMIN_LOG (info),
 #   QD_GATE_CHECK_EVERY (30), QD_RUSTFS_TLS_CHECK_EVERY (30), and the
 #   object data cache's RUSTFS_OBJECT_DATA_CACHE_* (core decision 0028).
 name: lake-rustfs
@@ -121,7 +147,15 @@ services:
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
-      LAKE_DRIVES: ${LAKE_DRIVES:-1}
+      LAKE_DRIVES: ${LAKE_DRIVES:-${QD_DRIVES:-1}}
+      QD_MACHINE_NAME: ${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}
+      QD_LAKE_POOLS: ${QD_LAKE_POOLS:-}
+      QD_LAKE_POOL_WAITING: ${QD_LAKE_POOL_WAITING:-}
+      QD_LAKE_POOL_REMOVED: ${QD_LAKE_POOL_REMOVED:-}
+      # The node agent's: the lake's one disk is under DRBD (core decision
+      # 0109); RustFS starts only where the lake's file system is mounted
+      # (the primary), its promoter restarts it there.
+      QD_LAKE_DRBD: ${QD_LAKE_DRBD:-}
       # To stdout, no file in the container (sdk decision 0027, point 1).
       # s3s::ops logs every error a route answers, the Iceberg catalog's
       # expected 404 for a view that is not there included, as ERROR (1200
@@ -138,16 +172,18 @@ services:
       RUSTFS_TLS_PATH: /run/rustfs-tls
       RUSTFS_TLS_RELOAD_ENABLE: "1"
       RUSTFS_TLS_RELOAD_INTERVAL: "30"
-      RUSTFS_SERVER_MTLS_ENABLE: ${RUSTFS_MTLS:-0}
+      # A client certificate of the installation's CA required of every
+      # client: the gate presents the machine's, a pool's nodes theirs; its
+      # port on the host (the other nodes') then lets in no one else.
+      RUSTFS_SERVER_MTLS_ENABLE: ${RUSTFS_MTLS:-1}
       # Its metrics, which it serves on no endpoint: pushed over OTLP every
-      # 30 s to the gate under the machine's name (its alias on `lake`),
-      # which passes them to the machine's OTLP receiver. No traces, no logs.
-      RUSTFS_OBS_ENDPOINT: https://${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}:4318
+      # 30 s to the gate, on the module's own networks, which passes them
+      # to the machine's OTLP receiver. No traces, no logs.
+      RUSTFS_OBS_ENDPOINT: http://gate:4318
       RUSTFS_OBS_METRICS_EXPORT_ENABLED: ${RUSTFS_METRICS:-true}
       RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
       RUSTFS_OBS_LOGS_EXPORT_ENABLED: "false"
       RUSTFS_OBS_METER_INTERVAL: "30"
-      RUSTFS_OBS_TLS_CA_FILE: /run/qd-node/ca.crt
       QD_RUSTFS_TLS_SOURCE: /run/qd-node
       QD_RUSTFS_TLS_CHECK_EVERY: ${QD_RUSTFS_TLS_CHECK_EVERY:-30}
       # The console's sign-in with Quality Data: rustfs-drives.sh turns it on
@@ -172,20 +208,31 @@ services:
       RUSTFS_IDENTITY_OPENID_USERNAME_CLAIM: email
     secrets: [oidc-people-secret]
     # The provider's host is the master's, which the lake reaches on 443.
+    # The machine's own name is RustFS's loopback: a pool's node knows its
+    # own drives so (tools/verify/rustfs_pools.sh); the other nodes' names
+    # are the node agent's hosts.yml.
     extra_hosts:
       - "${QD_OIDC_HOST:-qd-oidc.invalid}:${QD_CORE_ADDR:?set QD_CORE_ADDR to the master's address}"
+      - "${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}:127.0.0.1"
     tmpfs:
       - /run/rustfs-tls:uid=10001,gid=10001,mode=0700
     volumes:
-      - ${LAKE_DATA:-rustfs-data}:/data
+      - ${LAKE_DATA:-${QD_DRIVES_DIR:-rustfs-data}}:/data
       - ./compose/rustfs-drives.sh:/etc/qd/rustfs/drives.sh:ro
       - ./compose/rustfs-tls.sh:/etc/qd/rustfs/tls.sh:ro
       - ${QD_MACHINE_DIR:?set QD_MACHINE_DIR to the node agent's directory}:/run/qd-node:ro
+    # RustFS's port for the lake's other nodes, which require the machine's
+    # certificate as it requires theirs.
+    ports:
+      - "${QD_LAKE_PEER_BIND:-127.0.0.1}:9000:9000"
     networks: [lake, edge]
     healthcheck:
-      test: ["CMD-SHELL", "nc -z 127.0.0.1 9000"]
+      # Its port answers, or it waits for its pool's other nodes. A pool's
+      # node listens only once every node of the lake is up, which the
+      # node agents bring up within a minute or two of each other.
+      test: ["CMD", "sh", "/etc/qd/rustfs/drives.sh", "health"]
       interval: 10s
-      retries: 12
+      retries: 60
 
   gate:
     logging: *logging
@@ -198,6 +245,10 @@ services:
       QD_MACHINE_NAME: ${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}
       QD_LAKE_CHECK_URL: ${QD_LAKE_CHECK_URL:?set QD_LAKE_CHECK_URL to the core's lake check}
       QD_GATE_CHECK_EVERY: ${QD_GATE_CHECK_EVERY:-30}
+      # The core's, while the lake moves into pools (core decision 0110):
+      # this machine's side (source, target) and the target's nodes.
+      QD_LAKE_MOVE_ROLE: ${QD_LAKE_MOVE_ROLE:-}
+      QD_LAKE_MOVE_TARGETS: ${QD_LAKE_MOVE_TARGETS:-}
       # An upload takes what it takes.
       QD_GATE_READ_TIMEOUT: 0s
     # The master, as the host names it: the gate asks its lake check there.
@@ -217,8 +268,13 @@ services:
     networks:
       # On the lake's network also under the machine's name, as its
       # certificate says: the adapter reaches RustFS at https://<name>:9000.
+      # And as the move's two sites (core decision 0110), which RustFS's
+      # site replication reaches on the gate's `peer` entry point.
       lake:
-        aliases: ["${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}"]
+        aliases:
+          - "${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}"
+          - qd-move-source
+          - qd-move-target
       edge: {}
     healthcheck:
       # The dynamic file written for the certificate in use, by a live
@@ -244,6 +300,12 @@ services:
       - no-new-privileges:true
     environment:
       QD_LAKE_ADMIN_ADDR: 0.0.0.0:9020
+      # The gate's check of the backups path: the installation's revoked
+      # certificates (sdk decision 0034), plain HTTP on the lake's network.
+      QD_LAKE_ADMIN_CHECK_ADDR: 0.0.0.0:9021
+      # The installation's backups bucket under object lock, each version
+      # kept that many days (0: none).
+      QD_BACKUPS_LOCK_DAYS: ${QD_BACKUPS_LOCK_DAYS:-30}
       QD_LAKE_ADMIN_TLS_DIR: /run/qd-node
       QD_MACHINE_NAME: ${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}
       # The lake's root keys: the adapter makes and keeps its own admin user

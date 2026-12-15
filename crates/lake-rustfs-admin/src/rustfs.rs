@@ -144,6 +144,9 @@ impl Rustfs {
         let method =
             reqwest::Method::from_bytes(call.method.as_bytes()).map_err(|e| e.to_string())?;
         let mut req = self.client()?.request(method, &full);
+        if let Some(t) = call.timeout {
+            req = req.timeout(t);
+        }
         for (name, value) in headers.iter().filter(|(n, _)| *n != "host") {
             req = req.header(*name, *value);
         }
@@ -168,6 +171,9 @@ pub(crate) struct Call<'a> {
     pub(crate) query: Vec<(&'a str, String)>,
     pub(crate) headers: Vec<(&'a str, &'a str)>,
     pub(crate) body: Vec<u8>,
+    /// Longer than the client's 10 s, for a call RustFS answers only once
+    /// it has asked every other site (the site replication's add).
+    pub(crate) timeout: Option<Duration>,
 }
 
 /// A call of `method` to `path` at `base`, with `query`.
@@ -184,6 +190,7 @@ pub(crate) fn call<'a>(
         query: query.iter().map(|(k, v)| (*k, v.to_string())).collect(),
         headers: Vec::new(),
         body: Vec::new(),
+        timeout: None,
     }
 }
 

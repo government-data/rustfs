@@ -26,7 +26,7 @@
 # Needs docker, curl 7.75 or later (--aws-sigv4) and openssl.
 set -u
 export LC_ALL=C
-IMAGE=${RUSTFS_IMAGE:-rustfs/rustfs:1.0.5}
+IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
 if docker ps -q --filter 'name=^qd-dev-' | grep -q .; then
   echo "qd-dev- containers are running: stop the dev platform first" >&2
   exit 2

@@ -79,7 +79,8 @@ jobs:
 
   # The adapter's image, built and not pushed, kept for a week:
   # `gh run download -n image-lake-rustfs-admin`, then
-  # `docker load -i lake-rustfs-admin.tar`.
+  # `docker load -i lake-rustfs-admin.tar`; then scanned (sdk decision
+  # 0031), every week too.
   image:
     runs-on: ubuntu-latest
     steps:
@@ -102,6 +103,11 @@ jobs:
           path: ${{ runner.temp }}/lake-rustfs-admin.tar
           retention-days: 7
           if-no-files-found: error
+      # Its vulnerability scan (sdk decision 0031): CRITICAL fails, after the
+      # image is kept; exceptions with a statement and an expiry in
+      # .trivyignore.yaml.
+      - name: Scan the image
+        run: .github/scan-image.sh "${{ runner.temp }}/lake-rustfs-admin.tar"
 
   # The module's package, built twice from the same commit: the two must be
   # the same bytes, since the signed index pins its SHA-256. It holds
@@ -131,8 +137,8 @@ jobs:
           if tools/package.sh 9.9.9; then echo "a version not module.yaml's was packaged"; exit 1; fi
       - name: The compose resolves
         env:
-          IMAGE_RUSTFS: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/quality-data/lake-rustfs/rustfs@sha256:b81d16a90ee25bd9511280127ca1471788c6e874cf0f0da759645f46b2dc1d74
-          IMAGE_GATE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/quality-data/lake-rustfs/gate@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+          IMAGE_RUSTFS: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/quality-data/lake-rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          IMAGE_GATE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/quality-data/lake-rustfs/gate@sha256:24841fe2de7304c149343d877d2923b4c8800a38ba015dea9174c23b20e344a0
           IMAGE_ADMIN: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/quality-data/lake-rustfs/admin@sha256:0000000000000000000000000000000000000000000000000000000000000000
           RUSTFS_ACCESS_KEY: not-a-key
           RUSTFS_SECRET_KEY: not-a-secret
@@ -155,7 +161,7 @@ jobs:
           docker compose --project-name lake-rustfs --file compose.yml config --format json \
             | jq -e '.services.gate.extra_hosts | index("host.docker.internal=host-gateway") != null'
           docker compose --project-name lake-rustfs --file compose.yml config --format json \
-            | jq -e '.services.rustfs.environment.RUSTFS_OBS_ENDPOINT == "https://lake-1:4318" and (.services.gate.ports | length == 1)'
+            | jq -e '.services.rustfs.environment.RUSTFS_OBS_ENDPOINT == "http://gate:4318" and (.services.gate.ports | length == 1)'
           docker compose --project-name lake-rustfs --file compose.yml config --format json \
             | jq -e '.secrets | to_entries | map(.value.file) | any(startswith("/opt/quality-data/lake-rustfs/secrets/"))'
           LAKE_DRIVES=4 LAKE_DATA=/srv/lake docker compose --project-name lake-rustfs --file compose.yml config --format json \
