@@ -15,6 +15,7 @@
 #   (inside) with the user's keys, in the warehouse (qd-lake): list, put,
 #            get, delete an object; the catalog: a namespace made, a table
 #            made, listed, loaded and dropped, the namespace dropped;
+#   (rename) a table renamed (admin:SetTable), loaded by its new name;
 #   (outside) refused: an object in a bucket that is not a warehouse,
 #            making a bucket, another bucket's catalog, the admin API
 #            (info, list-users, add-user, add-canned-policy).
@@ -157,6 +158,20 @@ code=$(as qe DELETE "/iceberg/v1/$W/namespaces/verify_ns/tables/t1")
 case "$code" in 200 | 204) ok "(inside) the table dropped ($code)" ;; *) ko "(inside) the table dropped: $code: $(head -c 300 "$D/out")" ;; esac
 code=$(as qe DELETE "/iceberg/v1/$W/namespaces/verify_ns")
 case "$code" in 200 | 204) ok "(inside) the namespace dropped ($code)" ;; *) ko "(inside) the namespace dropped: $code: $(head -c 300 "$D/out")" ;; esac
+# (rename) gold's tables are renamed in place (quality decision 0112):
+# RustFS asks admin:SetTable of a rename. It keeps the old name's metadata
+# folder after the rename, so the namespace stays not empty once the
+# renamed table is dropped (RustFS 1.0.7's own).
+json ns '{"namespace":["verify_rename"],"properties":{}}'
+expect "(rename) a namespace" 200 "$(as qe POST "/iceberg/v1/$W/namespaces" "$D/ns.json")"
+expect "(rename) a table" 200 "$(as qe POST "/iceberg/v1/$W/namespaces/verify_rename/tables" "$D/table.json")"
+json rename '{"source":{"namespace":["verify_rename"],"name":"t1"},"destination":{"namespace":["verify_rename"],"name":"t2"}}'
+expect "(rename) the table renamed" 204 "$(as qe POST "/iceberg/v1/$W/tables/rename" "$D/rename.json")"
+expect "(rename) the new name loaded" 200 "$(as qe GET "/iceberg/v1/$W/namespaces/verify_rename/tables/t2")"
+expect "(rename) the old name gone" 404 "$(as qe GET "/iceberg/v1/$W/namespaces/verify_rename/tables/t1")"
+code=$(as qe DELETE "/iceberg/v1/$W/namespaces/verify_rename/tables/t2")
+case "$code" in 200 | 204) ok "(rename) the renamed table dropped ($code)" ;; *) ko "(rename) the renamed table dropped: $code: $(head -c 300 "$D/out")" ;; esac
+expect "(rename) its namespace still holds the old name's metadata" 409 "$(as qe DELETE "/iceberg/v1/$W/namespaces/verify_rename")"
 
 # (outside)
 expect "(outside) an object in another bucket" 403 "$(as qe PUT '/qd-verify-other/x.txt' "$D/obj")"

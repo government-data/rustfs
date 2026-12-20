@@ -23,9 +23,11 @@ use serde_json::json;
 use crate::rustfs::{call, code, Answer, Rustfs};
 
 /// What a query engine may do: read and write objects, and use the
-/// catalog, in the installation's warehouses alone. One line, as
+/// catalog, in the installation's warehouses alone; `admin:SetTable` is
+/// what RustFS 1.0.7 asks of a table's rename (gold's tables renamed in
+/// place, quality decision 0112). One line, as
 /// `tools/verify/rustfs_lake_users.sh` reads it.
-pub const QUERY_ENGINE_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]},{"Effect":"Allow","Action":["admin:GetTableCatalog","admin:GetTableBucket","admin:GetTableNamespace","admin:SetTableNamespace","admin:UpdateTableNamespaceProperties","admin:DeleteTableNamespace","admin:GetTable","admin:GetTableMetadata","admin:GetTableMetadataLocation","admin:CreateTable","admin:CommitTable","admin:SetTableMetadata","admin:SetTableMetadataLocation","admin:RegisterTable","admin:DeleteTable"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]}]}"#;
+pub const QUERY_ENGINE_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]},{"Effect":"Allow","Action":["admin:GetTableCatalog","admin:GetTableBucket","admin:GetTableNamespace","admin:SetTableNamespace","admin:UpdateTableNamespaceProperties","admin:DeleteTableNamespace","admin:GetTable","admin:GetTableMetadata","admin:GetTableMetadataLocation","admin:CreateTable","admin:CommitTable","admin:SetTableMetadata","admin:SetTableMetadataLocation","admin:RegisterTable","admin:SetTable","admin:DeleteTable"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*"]}]}"#;
 
 /// The STS issuer's ceiling (decision 0030; the core's
 /// `infra/rustfs/issuer/policy.json`, moved here by decision 0078): every
