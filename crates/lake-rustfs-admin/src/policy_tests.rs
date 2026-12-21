@@ -104,6 +104,23 @@ fn manifests_are_written_and_not_even_read_back() {
 }
 
 #[test]
+fn a_prefix_emptied_deletes_only_under_it() {
+    let grant = LakeGrant {
+        delete_objects_under: Some("quality/landing/entregas/".into()),
+        ..LakeGrant::read_only(W)
+    };
+    let p = pairs(&grant);
+    assert!(
+        p.contains(&(
+            "s3:DeleteObject".to_string(),
+            format!("arn:aws:s3:::{W}/quality/landing/entregas/*")
+        )),
+        "{p:?}"
+    );
+    assert_eq!(p.iter().filter(|(a, _)| a == "s3:DeleteObject").count(), 1);
+}
+
+#[test]
 fn making_namespaces_allows_nothing_else() {
     let grant = LakeGrant {
         make_namespaces: true,

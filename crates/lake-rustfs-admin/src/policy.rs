@@ -84,6 +84,10 @@ pub fn session_policy(grant: &LakeGrant) -> Result<String, Invalid> {
         let under = format!("{bucket}/{}/*", prefix.trim_end_matches('/'));
         statements.push(allow(&["s3:PutObject"], &[under]));
     }
+    if let Some(prefix) = &grant.delete_objects_under {
+        let under = format!("{bucket}/{}/*", prefix.trim_end_matches('/'));
+        statements.push(allow(&["s3:DeleteObject"], &[under]));
+    }
 
     let catalog = catalog_actions(grant);
     if !catalog.is_empty() {
