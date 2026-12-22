@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 
 pub mod credentials;
+pub mod data_buckets;
 pub mod health;
 pub mod lake_move;
 pub mod move_wire;

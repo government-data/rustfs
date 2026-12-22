@@ -21,10 +21,13 @@ use crate::rustfs::Rustfs;
 pub const ACCESS_KEY: &str = "qd-lake-admin";
 
 /// What the own admin user may do: everything in the warehouses
-/// (`qd-lake`, core decision 0101) and the stores (`qd-store-*`), and the admin API (to
-/// make users and policies). One line, as `tools/verify/rustfs_stores.sh`
-/// reads it.
-pub const ADMIN_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*","arn:aws:s3:::qd-store-*","arn:aws:s3:::qd-store-*/*"]},{"Effect":"Allow","Action":["admin:*"],"Resource":["arn:aws:s3:::*"]}]}"#;
+/// (`qd-lake`, core decision 0101) and the stores (`qd-store-*`), the admin
+/// API (to make users and policies), and of every other bucket only list
+/// it, make it, and read its location and lifecycle (Settings → Lake's
+/// data buckets, quality decision 0114 amended 2026-12-22: never a data
+/// bucket's objects). One line, as `tools/verify/rustfs_stores.sh` reads
+/// it.
+pub const ADMIN_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*","arn:aws:s3:::qd-store-*","arn:aws:s3:::qd-store-*/*"]},{"Effect":"Allow","Action":["admin:*"],"Resource":["arn:aws:s3:::*"]},{"Effect":"Allow","Action":["s3:ListAllMyBuckets","s3:CreateBucket","s3:GetBucketLocation","s3:GetBucketLifecycle"],"Resource":["arn:aws:s3:::*"]}]}"#;
 
 /// The own admin user's kind: its canned policy's name and text.
 pub const ADMIN: User = User {
@@ -118,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn the_admin_policy_reaches_warehouses_stores_and_the_admin_api_alone() {
+    fn the_admin_policy_reaches_warehouses_stores_the_admin_api_and_other_buckets_names() {
         let p: serde_json::Value = serde_json::from_str(ADMIN_POLICY).unwrap();
         let s = p["Statement"].as_array().unwrap();
         assert_eq!(s[0]["Action"], serde_json::json!(["s3:*"]));
@@ -127,5 +130,10 @@ mod tests {
             assert!(r.contains(":::qd-lake") || r.contains("qd-store-*"), "{r}");
         }
         assert_eq!(s[1]["Action"], serde_json::json!(["admin:*"]));
+        // Other buckets: listed, made, their lifecycle read; no object.
+        for a in s[2]["Action"].as_array().unwrap() {
+            let a = a.as_str().unwrap();
+            assert!(!a.contains("Object") && a != "s3:*", "{a}");
+        }
     }
 }

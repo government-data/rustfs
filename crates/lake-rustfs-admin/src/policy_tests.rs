@@ -245,3 +245,27 @@ fn a_grant_is_translated_alike_each_time_and_refused_when_unsafe() {
     let refused = session_policy(&climbing).unwrap_err();
     assert!(!refused.0.contains("Statement"), "{refused:?}");
 }
+
+#[test]
+fn a_read_under_a_prefix_gets_and_lists_there_alone() {
+    let grant = LakeGrant::read_under("files", "ventas/2026/");
+    let all = statements(&grant);
+    assert_eq!(all.len(), 3);
+    let text = session_policy(&grant).unwrap();
+    for absent in ["s3:PutObject", "s3:DeleteObject", "admin:", "qd-lake"] {
+        assert!(!text.contains(absent), "{absent}: {text}");
+    }
+    let get = &all[2];
+    assert_eq!(get["Action"], json!(["s3:GetObject"]));
+    assert_eq!(get["Resource"], json!(["arn:aws:s3:::files/ventas/2026/*"]));
+    let list = &all[1];
+    assert_eq!(list["Resource"], json!(["arn:aws:s3:::files"]));
+    assert_eq!(
+        list["Condition"]["StringLike"]["s3:prefix"],
+        json!(["ventas/2026/", "ventas/2026/*"])
+    );
+    // The whole bucket: no condition.
+    let whole = statements(&LakeGrant::read_under("files", ""));
+    assert!(whole[1].get("Condition").is_none());
+    assert_eq!(whole[2]["Resource"], json!(["arn:aws:s3:::files/*"]));
+}

@@ -41,3 +41,5 @@ lake-contract.workspace = true
 testkit.workspace = true
 # module.yaml checked with quality-sdk's model (tests/manifest.rs).
 module-manifest.workspace = true
+# Pure rules over every input (the data buckets).
+proptest.workspace = true
