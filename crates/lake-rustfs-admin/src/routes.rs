@@ -29,8 +29,8 @@ use contracts::LakeGrant;
 use crate::rustfs::Rustfs;
 use crate::tls::Peer;
 use crate::{
-    credentials, health, lake_move, move_wire, own_admin, policy, pool_wire, pools, rebalance,
-    replication, store, warehouse,
+    credentials, data_buckets, health, lake_move, move_wire, own_admin, policy, pool_wire, pools,
+    rebalance, replication, store, warehouse,
 };
 
 /// The replica's root keys, for `PUT /warehouses/{name}/replication`
@@ -71,6 +71,15 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
         .route(
             &wire::paths::store("{bucket}"),
             put(ensure_store).fallback(unserved),
+        )
+        .route(&wire::buckets_path(), get(buckets).fallback(unserved))
+        .route(
+            &wire::bucket_path("{name}"),
+            put(make_bucket).fallback(unserved),
+        )
+        .route(
+            &wire::data_buckets_path(),
+            put(set_data_buckets).fallback(unserved),
         )
         .route(
             pool_wire::POOLS_STATE,
@@ -366,6 +375,71 @@ async fn ensure_store_user(
         Error::new(ErrorCode::Lake, message)
     })?;
     Ok(Json(request.held))
+}
+
+/// Every bucket of the lake, a bucket's lifecycle with it when it is not
+/// internal; changes nothing.
+async fn buckets(
+    State(lake): State<Arc<Rustfs>>,
+    map: HeaderMap,
+) -> Result<Json<wire::Buckets>, Error> {
+    let what = "GET buckets";
+    let keys = admin(&lake, &map, what).await?;
+    data_buckets::list(&lake, &keys)
+        .await
+        .map(Json)
+        .map_err(|e| Error::new(not_serving_or_lake(&e), format!("{what}: {e}")))
+}
+
+/// A bucket made unless it is there (a data bucket's, never an internal
+/// one): `201` made, else `200`.
+async fn make_bucket(
+    State(lake): State<Arc<Rustfs>>,
+    Path(name): Path<String>,
+    map: HeaderMap,
+) -> Result<Response, Error> {
+    let what = format!("PUT buckets/{name}");
+    if !data_buckets::may_be_data(&name) {
+        let message = format!("{what}: not a bucket that may hold data");
+        return Err(Error::new(ErrorCode::Invalid, message));
+    }
+    let keys = admin(&lake, &map, &what).await?;
+    let made = data_buckets::make(&lake, &name, &keys)
+        .await
+        .map_err(|e| Error::new(not_serving_or_lake(&e), format!("{what}: {e}")))?;
+    let status = if made {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(wire::BucketMade { made })).into_response())
+}
+
+/// The data buckets the STS issuer's ceiling reads, written again; an
+/// internal bucket asked is refused, nothing changed.
+async fn set_data_buckets(
+    State(lake): State<Arc<Rustfs>>,
+    map: HeaderMap,
+    bytes: Bytes,
+) -> Result<Json<wire::DataBuckets>, Error> {
+    let what = "PUT data-buckets";
+    let asked: wire::DataBuckets = body(&bytes, what)?;
+    if let Some(bad) = asked.buckets.iter().find(|b| !data_buckets::may_be_data(b)) {
+        let message = format!("{what}: {bad} may not hold data");
+        return Err(Error::new(ErrorCode::Invalid, message));
+    }
+    let keys = admin(&lake, &map, what).await?;
+    data_buckets::apply(&lake, &asked.buckets, &keys)
+        .await
+        .map_err(|failed| {
+            let message = format!("{what}: {}: {}", failed.step, failed.detail);
+            Error::new(not_serving_or_lake(&failed.detail), message)
+        })?;
+    tracing::info!(
+        buckets = asked.buckets.len(),
+        "the STS issuer reads the data buckets"
+    );
+    Ok(Json(asked))
 }
 
 fn store_checked(bucket: &str, what: &str) -> Result<(), Error> {

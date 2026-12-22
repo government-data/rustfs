@@ -88,6 +88,9 @@ pub fn session_policy(grant: &LakeGrant) -> Result<String, Invalid> {
         let under = format!("{bucket}/{}/*", prefix.trim_end_matches('/'));
         statements.push(allow(&["s3:DeleteObject"], &[under]));
     }
+    if let Some(prefix) = &grant.read_objects_under {
+        statements.extend(read_under(&bucket, prefix));
+    }
 
     let catalog = catalog_actions(grant);
     if !catalog.is_empty() {
@@ -128,6 +131,23 @@ fn reading(grant: &LakeGrant, bucket: &str, all: &[String]) -> Vec<Value> {
         ));
     }
     statements
+}
+
+/// Reading a data bucket's objects under `prefix` (quality decision 0114,
+/// amendment of 2026-12-22): its objects there got, the bucket listed only
+/// under it (`s3:prefix`), its location asked; nothing written.
+fn read_under(bucket: &str, prefix: &str) -> Vec<Value> {
+    let objects = format!("{bucket}/{prefix}*");
+    let mut list = allow(&["s3:ListBucket"], &[bucket.to_string()]);
+    if !prefix.is_empty() {
+        list["Condition"] =
+            json!({ "StringLike": { "s3:prefix": [prefix, format!("{prefix}*")] } });
+    }
+    vec![
+        allow(&["s3:GetBucketLocation"], &[bucket.to_string()]),
+        list,
+        allow(&["s3:GetObject"], &[objects]),
+    ]
 }
 
 /// The catalog's actions a grant needs, each once, in a fixed order.
