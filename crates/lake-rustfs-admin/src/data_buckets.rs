@@ -137,20 +137,25 @@ pub async fn list(lake: &Rustfs, keys: &Credentials) -> Result<Buckets, String> 
     Ok(Buckets { buckets })
 }
 
+/// Whether the lake has `bucket`, from its list of buckets: the own admin
+/// user may list the buckets but not a data bucket's objects, and RustFS
+/// answers its `HEAD /<bucket>` 403 whether the bucket is there or not.
+pub async fn has(lake: &Rustfs, bucket: &str, keys: &Credentials) -> Result<bool, String> {
+    let base = lake.base(&lake.source);
+    let text = ok(lake.send(keys, call(&base, "GET", "/".into(), &[])).await)?;
+    Ok(listed_buckets(&text).iter().any(|(name, _)| name == bucket))
+}
+
 /// Makes `bucket` unless the lake has it; `true` when made.
 pub async fn make(lake: &Rustfs, bucket: &str, keys: &Credentials) -> Result<bool, String> {
-    let base = lake.base(&lake.source);
-    let path = format!("/{bucket}");
-    match lake
-        .send(keys, call(&base, "HEAD", path.clone(), &[]))
-        .await
-    {
-        Ok((404, _)) => {
-            ok(lake.send(keys, call(&base, "PUT", path, &[])).await)?;
-            Ok(true)
-        }
-        other => ok(other).map(|_| false),
+    if has(lake, bucket, keys).await? {
+        return Ok(false);
     }
+    let base = lake.base(&lake.source);
+    ok(lake
+        .send(keys, call(&base, "PUT", format!("/{bucket}"), &[]))
+        .await)?;
+    Ok(true)
 }
 
 /// Writes the STS issuer's ceiling with reading `data`: the canned policy

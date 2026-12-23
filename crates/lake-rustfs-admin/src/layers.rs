@@ -169,12 +169,23 @@ pub async fn apply(
 ) -> Result<LayersApplied, Error> {
     let base = lake.base(&lake.source);
     let path = format!("/{bucket}");
-    passed(
-        BUCKET,
-        lake.send(keys, call(&base, "HEAD", path.clone(), &[]))
-            .await,
-        &[],
-    )?;
+    // From the list of buckets: the own admin user's HEAD of a data
+    // bucket is refused whether it is there or not.
+    match crate::data_buckets::has(lake, bucket, keys).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(Error::new(
+                ErrorCode::Unknown,
+                format!("{BUCKET}: no bucket {bucket} in the lake"),
+            ))
+        }
+        Err(detail) => {
+            return Err(Error::new(
+                not_serving_or_lake(&detail),
+                format!("{BUCKET}: {detail}"),
+            ))
+        }
+    }
     let tables = format!("/iceberg/v1/buckets/{bucket}");
     passed(
         TABLES,

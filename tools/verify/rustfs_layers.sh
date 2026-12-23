@@ -90,6 +90,8 @@ as root PUT '/rustfs/admin/v3/add-user?accessKey=qd-lake-admin' "$D/admin_user.j
 expect "(own) the adapter's admin user" 200 "$(as root PUT '/rustfs/admin/v3/set-user-or-group-policy?policyName=qd-lake-admin&userOrGroup=qd-lake-admin&isGroup=false')"
 cfg admin qd-lake-admin "$ADMIN_SECRET"
 
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -K "$D/admin.cfg" -I "$URL/datos-a")
+expect "(own) HEAD of a bucket not there refused to the admin (the adapter lists buckets instead)" 403 "$code"
 for b in datos-a datos-b; do
   expect "(own) $b made" 200 "$(as admin PUT "/$b")"
   expect "(own) $b table bucket" 200 "$(as admin PUT "/iceberg/v1/buckets/$b")"
