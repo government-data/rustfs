@@ -5,7 +5,10 @@
 //! internal one); `PUT /data-buckets` writes the STS issuer's ceiling
 //! (`qd-sts-issuer`) again as the warehouse's plus reading the data
 //! buckets, so a session narrowed to a claimed prefix may read there and
-//! nothing more is reachable. Every call is signed with the lake's admin
+//! nothing more is reachable; on a layers bucket (quality decision 0114,
+//! layers per bucket) it holds what it holds on the warehouse, objects and
+//! table catalog, so the core's catalog calls and jobs' sessions there
+//! work as in the warehouse. Every call is signed with the lake's admin
 //! keys. The lifecycle is only read here: an administrator edits it in the
 //! lake's console.
 
@@ -40,7 +43,7 @@ pub fn may_be_data(bucket: &str) -> bool {
 /// The STS issuer's ceiling with reading `data` (each a data bucket; the
 /// others are left out). Pure: the same buckets, sorted, give the same
 /// text; none gives the warehouse's ceiling as it is.
-pub fn issuer_policy(data: &[String]) -> String {
+pub fn issuer_policy(data: &[String], layers: &[String]) -> String {
     let mut buckets: Vec<&str> = data
         .iter()
         .map(String::as_str)
@@ -52,6 +55,27 @@ pub fn issuer_policy(data: &[String]) -> String {
         return STS_ISSUER_POLICY.to_string();
     }
     let mut policy: Value = serde_json::from_str(STS_ISSUER_POLICY).expect("a policy");
+    let mut layered: Vec<&str> = layers
+        .iter()
+        .map(String::as_str)
+        .filter(|b| crate::layers::may_hold_layers(b) && buckets.contains(b))
+        .collect();
+    layered.sort_unstable();
+    layered.dedup();
+    if !layered.is_empty() {
+        let resources: Vec<String> = layered
+            .iter()
+            .flat_map(|b| [format!("arn:aws:s3:::{b}"), format!("arn:aws:s3:::{b}/*")])
+            .collect();
+        let base = policy["Statement"].as_array().expect("statements").clone();
+        for mut statement in base {
+            statement["Resource"] = json!(resources);
+            policy["Statement"]
+                .as_array_mut()
+                .expect("statements")
+                .push(statement);
+        }
+    }
     let resources: Vec<String> = buckets
         .iter()
         .flat_map(|b| [format!("arn:aws:s3:::{b}"), format!("arn:aws:s3:::{b}/*")])
@@ -113,25 +137,35 @@ pub async fn list(lake: &Rustfs, keys: &Credentials) -> Result<Buckets, String> 
     Ok(Buckets { buckets })
 }
 
+/// Whether the lake has `bucket`, from its list of buckets: the own admin
+/// user may list the buckets but not a data bucket's objects, and RustFS
+/// answers its `HEAD /<bucket>` 403 whether the bucket is there or not.
+pub async fn has(lake: &Rustfs, bucket: &str, keys: &Credentials) -> Result<bool, String> {
+    let base = lake.base(&lake.source);
+    let text = ok(lake.send(keys, call(&base, "GET", "/".into(), &[])).await)?;
+    Ok(listed_buckets(&text).iter().any(|(name, _)| name == bucket))
+}
+
 /// Makes `bucket` unless the lake has it; `true` when made.
 pub async fn make(lake: &Rustfs, bucket: &str, keys: &Credentials) -> Result<bool, String> {
-    let base = lake.base(&lake.source);
-    let path = format!("/{bucket}");
-    match lake
-        .send(keys, call(&base, "HEAD", path.clone(), &[]))
-        .await
-    {
-        Ok((404, _)) => {
-            ok(lake.send(keys, call(&base, "PUT", path, &[])).await)?;
-            Ok(true)
-        }
-        other => ok(other).map(|_| false),
+    if has(lake, bucket, keys).await? {
+        return Ok(false);
     }
+    let base = lake.base(&lake.source);
+    ok(lake
+        .send(keys, call(&base, "PUT", format!("/{bucket}"), &[]))
+        .await)?;
+    Ok(true)
 }
 
 /// Writes the STS issuer's ceiling with reading `data`: the canned policy
 /// replaced by name, the user it is attached to unchanged.
-pub async fn apply(lake: &Rustfs, data: &[String], keys: &Credentials) -> Result<(), Failed> {
+pub async fn apply(
+    lake: &Rustfs,
+    data: &[String],
+    layers: &[String],
+    keys: &Credentials,
+) -> Result<(), Failed> {
     let base = lake.base(&lake.source);
     let name = [("name", STS_ISSUER.policy_name)];
     let mut put = call(
@@ -140,7 +174,7 @@ pub async fn apply(lake: &Rustfs, data: &[String], keys: &Credentials) -> Result
         "/rustfs/admin/v3/add-canned-policy".into(),
         &name,
     );
-    put.body = issuer_policy(data).into_bytes();
+    put.body = issuer_policy(data, layers).into_bytes();
     match lake.send(keys, put).await {
         Ok((200, _)) => Ok(()),
         Ok((status, text)) => Err(Failed {
@@ -173,10 +207,10 @@ mod tests {
 
     #[test]
     fn the_ceiling_reads_the_data_buckets_and_never_an_internal_one() {
-        assert_eq!(issuer_policy(&[]), STS_ISSUER_POLICY);
+        assert_eq!(issuer_policy(&[], &[]), STS_ISSUER_POLICY);
         let internal = ["qd-lake".to_string(), "qd-store-core-backups".into()];
-        assert_eq!(issuer_policy(&internal), STS_ISSUER_POLICY);
-        let text = issuer_policy(&["files".into(), "qd-lake".into(), "Bad".into()]);
+        assert_eq!(issuer_policy(&internal, &[]), STS_ISSUER_POLICY);
+        let text = issuer_policy(&["files".into(), "qd-lake".into(), "Bad".into()], &[]);
         let policy: Value = serde_json::from_str(&text).unwrap();
         let statements = policy["Statement"].as_array().unwrap();
         assert_eq!(statements.len(), 3);
@@ -206,12 +240,30 @@ mod tests {
         assert!(listed_buckets("not xml").is_empty());
     }
 
+    #[test]
+    fn on_a_layers_bucket_the_ceiling_holds_the_warehouses_statements() {
+        let data = ["datos-a".to_string(), "files".into()];
+        let text = issuer_policy(&data, &["datos-a".into(), "maint-x".into(), "other".into()]);
+        let policy: Value = serde_json::from_str(&text).unwrap();
+        let statements = policy["Statement"].as_array().unwrap();
+        let base: Value = serde_json::from_str(STS_ISSUER_POLICY).unwrap();
+        let base = base["Statement"].as_array().unwrap();
+        assert_eq!(statements.len(), base.len() * 2 + 1);
+        for (i, s) in statements[base.len()..base.len() * 2].iter().enumerate() {
+            assert_eq!(s["Action"], base[i]["Action"]);
+            assert_eq!(
+                s["Resource"],
+                json!(["arn:aws:s3:::datos-a", "arn:aws:s3:::datos-a/*"])
+            );
+        }
+    }
+
     proptest! {
         /// Whatever names come, the ceiling's extra statement never names
         /// an internal bucket nor one that is not a bucket's name.
         #[test]
         fn no_internal_bucket_reaches_the_ceiling(names in prop::collection::vec("(qd-)?[a-z0-9-]{0,8}", 0..6)) {
-            let policy: Value = serde_json::from_str(&issuer_policy(&names)).unwrap();
+            let policy: Value = serde_json::from_str(&issuer_policy(&names, &names)).unwrap();
             let statements = policy["Statement"].as_array().unwrap();
             for s in statements.iter().skip(2) {
                 for r in s["Resource"].as_array().unwrap() {

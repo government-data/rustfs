@@ -82,6 +82,16 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
             put(set_data_buckets).fallback(unserved),
         )
         .route(
+            &wire::layers_path("{name}"),
+            put(crate::layers::apply_route)
+                .delete(crate::layers::remove_route)
+                .fallback(unserved),
+        )
+        .route(
+            &wire::layers_tables_path("{name}"),
+            get(crate::layers::tables_route).fallback(unserved),
+        )
+        .route(
             pool_wire::POOLS_STATE,
             get(pools::state_route).fallback(unserved),
         )
@@ -176,7 +186,7 @@ pub(crate) async fn admin(
 /// 502/503/504: on a DRBD lake RustFS waits until its machine holds the
 /// lake, a minute or two after the machine is approved), so the core and
 /// the agent ask again; `lake` for any answer RustFS itself gave.
-fn not_serving_or_lake(detail: &str) -> ErrorCode {
+pub(crate) fn not_serving_or_lake(detail: &str) -> ErrorCode {
     let status = detail
         .strip_prefix("HTTP ")
         .and_then(|rest| rest.split_whitespace().next())
@@ -428,8 +438,16 @@ async fn set_data_buckets(
         let message = format!("{what}: {bad} may not hold data");
         return Err(Error::new(ErrorCode::Invalid, message));
     }
+    if let Some(bad) = asked
+        .layers
+        .iter()
+        .find(|b| !crate::layers::may_hold_layers(b) || !asked.buckets.contains(b))
+    {
+        let message = format!("{what}: {bad} may not hold layers");
+        return Err(Error::new(ErrorCode::Invalid, message));
+    }
     let keys = admin(&lake, &map, what).await?;
-    data_buckets::apply(&lake, &asked.buckets, &keys)
+    data_buckets::apply(&lake, &asked.buckets, &asked.layers, &keys)
         .await
         .map_err(|failed| {
             let message = format!("{what}: {}: {}", failed.step, failed.detail);
@@ -437,6 +455,7 @@ async fn set_data_buckets(
         })?;
     tracing::info!(
         buckets = asked.buckets.len(),
+        layers = asked.layers.len(),
         "the STS issuer reads the data buckets"
     );
     Ok(Json(asked))

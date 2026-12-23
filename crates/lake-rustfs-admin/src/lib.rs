@@ -14,6 +14,7 @@ pub mod credentials;
 pub mod data_buckets;
 pub mod health;
 pub mod lake_move;
+pub mod layers;
 pub mod move_wire;
 pub mod own_admin;
 pub mod policy;
