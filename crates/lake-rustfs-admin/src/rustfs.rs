@@ -108,15 +108,17 @@ impl Rustfs {
         }
     }
 
-    /// One call signed with `keys` (service `s3`, the length, the host,
-    /// the payload's hash and the date, as RustFS checks them).
+    /// One call signed with `keys` (service `s3`, the host, the payload's
+    /// hash and the date, as RustFS checks them). The length is sent, not
+    /// signed: a gate (Traefik) drops a `content-length: 0` on a request
+    /// without a body, and RustFS 1.1.0 refuses a signed header the request
+    /// no longer carries (`SignatureDoesNotMatch`, "missing signed header:
+    /// content-length"); 1.0.7 let it pass.
     pub(crate) async fn send(&self, keys: &Credentials, call: Call<'_>) -> Answer {
         let url = format!("{}{}", call.base, call.path);
         let host = sigv4::host(&url).ok_or_else(|| format!("not a lake's address: {url}"))?;
         let hash = sigv4::payload_hash(&call.body);
-        let length = call.body.len().to_string();
         let mut headers = vec![
-            ("content-length", length.as_str()),
             ("host", host.as_str()),
             ("x-amz-content-sha256", hash.as_str()),
         ];
