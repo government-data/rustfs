@@ -114,6 +114,10 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
             post(pools::cancel_route).fallback(unserved),
         )
         .route(
+            pool_wire::POOLS_RELOAD,
+            post(crate::pool_reload::reload_route).fallback(unserved),
+        )
+        .route(
             move_wire::MOVE_INVENTORY,
             get(lake_move::inventory_route).fallback(unserved),
         )

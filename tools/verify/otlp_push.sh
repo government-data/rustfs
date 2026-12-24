@@ -7,16 +7,18 @@
 #
 # Runs `rustfs` and `gate` from this checkout's compose.yml as the project
 # qs-verify-otlp, with a throwaway CA and machine certificate, and beside
-# them, as that module's compose runs it, Alloy on the host's network with
-# host.docker.internal resolved to host-gateway, its OTLP blocks read from
-# GRAFANA_DIR's config/alloy/config.alloy as they are. Alloy's remote write
+# them, as that module's compose runs them, on the host's network: its
+# `otlp-gate` (Traefik with GRAFANA_DIR's config/gate, on
+# host.docker.internal:4318, a client certificate of the CA required) and
+# Alloy, whose receiver listens on the host's loopback behind it, its OTLP
+# blocks read from GRAFANA_DIR's config/alloy/config.alloy as they are. Alloy's remote write
 # goes to a Prometheus on the host's loopback (its remote-write receiver)
 # instead of Mimir. It shows:
 #   - the gate publishes 9000 alone (4318 is on the lake's networks);
 #   - RustFS's push, through the gate, lands in Prometheus: the names
 #     config.alloy keeps, with `vm`, and none of the labels it drops;
-#   - Alloy's receiver refuses a push without a client certificate and takes
-#     one with a certificate of the CA.
+#   - the otlp-gate refuses a push without a client certificate and passes
+#     one with a certificate of the CA to Alloy's receiver.
 # Run it alone (no build at the same time); everything is removed in a trap.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -24,7 +26,13 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 ALLOY_CONFIG="$GRAFANA_DIR/config/alloy/config.alloy"
 P=qs-verify-otlp
 W="$(mktemp -d)"
-export IMAGE_RUSTFS="${IMAGE_RUSTFS:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}"
+# The compose files from a copy every user reads: the services run as uid
+# 10001, and a checkout made under a umask of 027 or 077 hides them.
+mkdir -p "$W/src"
+tar -C "$root" -cf - compose.yml compose | tar -C "$W/src" -xf -
+chmod -R a+rX "$W/src"
+root="$W/src"
+export IMAGE_RUSTFS="${IMAGE_RUSTFS:-docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620}"
 export IMAGE_GATE="${IMAGE_GATE:-traefik:v3.7.13}"
 export IMAGE_ADMIN=unused
 ALLOY="${ALLOY_IMAGE:-grafana/alloy:v1.21.3}"
@@ -48,7 +56,7 @@ bad() {
 }
 cleanup() {
   dc down -v --remove-orphans >/dev/null 2>&1 || true
-  docker rm -f "$P-alloy" "$P-prometheus" >/dev/null 2>&1 || true
+  docker rm -f "$P-alloy" "$P-otlp-gate" "$P-prometheus" >/dev/null 2>&1 || true
   docker run --rm -v "$W:/w" --entrypoint find "$HELPER" /w -mindepth 1 -delete >/dev/null 2>&1 || true
   case "$W" in */tmp.*) rmdir -- "$W" 2>/dev/null || true ;; esac
 }
@@ -110,6 +118,16 @@ docker run -d --name "$P-alloy" --network host --user 10001:10001 \
   "$ALLOY" run --server.http.listen-addr="127.0.0.1:$APORT" --storage.path=/tmp/alloy \
   --disable-reporting /etc/qd-alloy >/dev/null
 
+mkdir -p "$W/gate"
+cp "$GRAFANA_DIR"/config/gate/otlp-entrypoint.sh "$GRAFANA_DIR"/config/gate/otlp.yml \
+  "$GRAFANA_DIR"/config/gate/revoked.sh "$W/gate/"
+chmod -R a+rX "$W/gate"
+docker run -d --name "$P-otlp-gate" --network host --user 10001:10001 --init --read-only \
+  --add-host host.docker.internal:host-gateway \
+  --tmpfs /run/qd-gate:uid=10001,gid=10001,mode=0700 \
+  -v "$W/gate:/etc/qd/gate:ro" -v "$W/machine:/run/qd-node:ro" \
+  --entrypoint /etc/qd/gate/otlp-entrypoint.sh "$IMAGE_GATE" >/dev/null
+
 if ! dc up -d --wait --wait-timeout 180 rustfs gate >/dev/null 2>&1; then
   bad "rustfs and gate up"
   dc logs rustfs gate | tail -20
@@ -120,14 +138,16 @@ ports="$(docker port "$P-gate-1" | sort | tr '\n' ' ')"
 case "$ports" in "9000/tcp -> 127.0.0.1:$RUSTFS_PORT ") ok "the gate publishes 9000 alone: $ports" ;;
 *) bad "the gate's published ports: $ports" ;; esac
 
-# The receiver, from a container, as the gate reaches it.
+# The otlp-gate at the bridge's address, as the gate reaches it (from the
+# host's network: a host firewall may drop a container's packets to the
+# host).
 push() { # extra curl arguments
-  docker run --rm --add-host "$QD_MACHINE_NAME:host-gateway" -v "$W/client:/c:ro" "$CURL" \
+  docker run --rm --network host --add-host "$QD_MACHINE_NAME:$GW" -v "$W/client:/c:ro" "$CURL" \
     -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert /c/ca.crt \
     -H 'content-type: application/json' -d '{}' "$@" "https://$QD_MACHINE_NAME:4318/v1/metrics" || true
 }
 code="$(push)"
-case "$code" in 200) bad "the receiver took a push with no client certificate" ;;
+case "$code" in 200) bad "the otlp-gate took a push with no client certificate" ;;
 *) ok "no client certificate: refused ($code)" ;; esac
 code="$(push --cert /c/cert.pem --key /c/key.pem)"
 [ "$code" = 200 ] && ok "a client certificate of the CA: taken" || bad "a push with a client certificate: $code"
@@ -158,6 +178,7 @@ echo "   vm/job/instance of the capacity: $vm"
 
 if [ "$failed" = 0 ]; then echo "every check passed"; else
   docker logs "$P-alloy" 2>&1 | tail -5
+  docker logs "$P-otlp-gate" 2>&1 | tail -5
   dc logs gate | tail -5
   echo "a check failed"
   exit 1

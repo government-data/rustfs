@@ -27,7 +27,7 @@
 # Needs docker, curl 7.75 or later (--aws-sigv4) and openssl.
 set -u
 export LC_ALL=C
-IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620}
 docker image inspect "$IMAGE" -f 'image: {{index .RepoDigests 0}}' 2>/dev/null || echo "image: $IMAGE"
 P=qd-verify-stores
 WAIT=${QD_VERIFY_WAIT:-60}
@@ -106,7 +106,11 @@ OTHER=qd-store-observability-metrics
 W=qd-lake
 expect "(scope) a warehouse bucket" 200 "$(as admin PUT "/$W")"
 expect "(scope) another store's bucket" 200 "$(as admin PUT "/$OTHER")"
-expect "(scope) a bucket outside both refused" 403 "$(as admin PUT '/qd-verify-other')"
+# The admin makes any bucket (s3:CreateBucket on every bucket: Settings →
+# Lake's data buckets, core decision 0112-layers-buckets); it reads and
+# writes objects only in qd-lake and the stores.
+expect "(scope) a data bucket made" 200 "$(as admin PUT '/qd-verify-other')"
+expect "(scope) an object outside both refused" 403 "$(as admin PUT '/qd-verify-other/x')"
 expect "(scope) the admin API: info" 200 "$(as admin GET '/rustfs/admin/v3/info')"
 
 # (store), as src/store.rs makes it.

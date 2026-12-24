@@ -8,7 +8,7 @@
 #
 # Every image comes from the signed index, by digest: IMAGE_RUSTFS is the
 # RustFS mirrored into this module's ECR repository
-# (government-data/lake-rustfs/rustfs@sha256:69bd3c4d…c68c, RustFS 1.0.7),
+# (government-data/lake-rustfs/rustfs@sha256:2b7ab5b9…2620, RustFS 1.1.0),
 # IMAGE_GATE the Traefik mirrored beside it
 # (government-data/lake-rustfs/gate@sha256:24841fe2…344a0, Traefik v3.7.13) and
 # IMAGE_ADMIN the adapter this repository releases. Nothing is pulled from
@@ -93,7 +93,8 @@
 #                       (default: the volume rustfs-data, for one drive)
 #   QD_DRIVES, QD_DRIVES_DIR  the node agent's: the disks qd-join prepared
 #   QD_LAKE_POOLS, QD_LAKE_POOL_WAITING, QD_LAKE_POOL_REMOVED  the core's:
-#                       the lake's pools once it has more than one, this
+#                       the lake's pools once it has more than one (read
+#                       from the node agent's ./lake/pools, not passed), this
 #                       machine's pool while not all of its nodes are
 #                       approved, or once it was decommissioned and taken
 #                       out of the lake (compose/rustfs-drives.sh)
@@ -149,7 +150,10 @@ services:
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
       LAKE_DRIVES: ${LAKE_DRIVES:-${QD_DRIVES:-1}}
       QD_MACHINE_NAME: ${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}
-      QD_LAKE_POOLS: ${QD_LAKE_POOLS:-}
+      # The lake's pools are read from ./lake/pools (the node agent's file,
+      # rewritten in place), not from here: a new list must not recreate
+      # RustFS (compose/rustfs-drives.sh; RustFS 1.1.0's hot reload).
+      RUSTFS_CONFIG_FILE: /run/rustfs-cfg/rustfs.env
       QD_LAKE_POOL_WAITING: ${QD_LAKE_POOL_WAITING:-}
       QD_LAKE_POOL_REMOVED: ${QD_LAKE_POOL_REMOVED:-}
       # The node agent's: the lake's one disk is under DRBD (core decision
@@ -215,7 +219,7 @@ services:
     # The provider's host and the master's internal name (the file events'
     # webhook) are the master's, which the lake reaches on 443.
     # The machine's own name is RustFS's loopback: a pool's node knows its
-    # own drives so (tools/verify/rustfs_pools.sh); the other nodes' names
+    # own drives so (tools/verify/rustfs_expand.sh); the other nodes' names
     # are the node agent's hosts.yml.
     extra_hosts:
       - "${QD_OIDC_HOST:-qd-oidc.invalid}:${QD_CORE_ADDR:?set QD_CORE_ADDR to the master's address}"
@@ -223,8 +227,10 @@ services:
       - "${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}:127.0.0.1"
     tmpfs:
       - /run/rustfs-tls:uid=10001,gid=10001,mode=0700
+      - /run/rustfs-cfg:uid=10001,gid=10001,mode=0700
     volumes:
       - ${LAKE_DATA:-${QD_DRIVES_DIR:-rustfs-data}}:/data
+      - ./lake:/etc/qd/lake:ro
       - ./compose/rustfs-drives.sh:/etc/qd/rustfs/drives.sh:ro
       - ./compose/rustfs-tls.sh:/etc/qd/rustfs/tls.sh:ro
       - ${QD_MACHINE_DIR:?set QD_MACHINE_DIR to the node agent's directory}:/run/qd-node:ro

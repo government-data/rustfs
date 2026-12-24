@@ -1,5 +1,5 @@
-//! A lake's pools and taking one out (core decision 0108): RustFS 1.0.5's
-//! admin pool routes, signed with the adapter's admin keys. Verified with
+//! A lake's pools and taking one out (core decision 0108): RustFS's admin
+//! pool routes (1.0.5 to 1.1.0), signed with the adapter's admin keys. Verified with
 //! `tools/verify/rustfs_decommission.sh`: `pools/list` answers each pool's
 //! `cmdline` (the pattern its nodes and drives are named by), its space and
 //! its decommission; `pools/decommission?pool=<id>&by-id=true` starts one
