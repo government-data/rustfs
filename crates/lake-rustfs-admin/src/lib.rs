@@ -12,6 +12,7 @@ use tokio::net::TcpListener;
 
 pub mod credentials;
 pub mod data_buckets;
+pub mod file_events;
 pub mod health;
 pub mod lake_move;
 pub mod layers;
