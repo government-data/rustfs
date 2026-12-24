@@ -209,10 +209,12 @@ unset LAKE_DATA LAKE_DRIVES
 export QD_DRIVES_DIR="$W/drives" QD_DRIVES=4
 run_case "four drives of the node agent"
 # One of them alone: its drive is /data/1, not the directory above it.
+# (grep reads every line: `grep -q` would stop early, and with pipefail the
+# writer's SIGPIPE would fail a match once RustFS has logged a pipe's worth.)
 export QD_DRIVES=1
 dc up -d rustfs >/dev/null 2>&1 || true
 sleep 5
-if dc logs rustfs 2>&1 | grep -q "RUSTFS_VOLUMES=/data/1\$"; then
+if dc logs rustfs 2>&1 | grep "RUSTFS_VOLUMES=/data/1\$" >/dev/null; then
   ok "one drive of the node agent: RustFS on /data/1"
 else bad "one drive of the node agent is not /data/1"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
@@ -220,7 +222,7 @@ dc down -v >/dev/null 2>&1
 # container is healthy and says why.
 export QD_DRIVES=4 QD_LAKE_POOL_WAITING=more
 if dc up -d --wait --wait-timeout 120 rustfs >/dev/null 2>&1 &&
-  dc logs rustfs 2>&1 | grep -q "pool more, which waits" &&
+  dc logs rustfs 2>&1 | grep "pool more, which waits" >/dev/null &&
   ! dc exec -T rustfs nc -z 127.0.0.1 9000 2>/dev/null; then
   ok "a node waiting for its pool: healthy, RustFS not started"
 else bad "a node waiting for its pool"; dc logs rustfs | tail -5; fi
@@ -230,7 +232,7 @@ unset QD_LAKE_POOL_WAITING
 # does not start, the container is healthy and says so.
 export QD_LAKE_POOL_REMOVED=gone
 if dc up -d --wait --wait-timeout 120 rustfs >/dev/null 2>&1 &&
-  dc logs rustfs 2>&1 | grep -q "pool gone was decommissioned" &&
+  dc logs rustfs 2>&1 | grep "pool gone was decommissioned" >/dev/null &&
   ! dc exec -T rustfs nc -z 127.0.0.1 9000 2>/dev/null; then
   ok "a node of a pool taken out: healthy, RustFS not started"
 else bad "a node of a pool taken out"; dc logs rustfs | tail -5; fi
@@ -241,7 +243,7 @@ unset QD_LAKE_POOL_REMOVED
 printf 'other-1:4 other-2:4\n' >"$root/lake/pools"
 dc up -d rustfs >/dev/null 2>&1 || true
 sleep 5
-if dc logs rustfs 2>&1 | grep -q "is in none of the lake's pools"; then
+if dc logs rustfs 2>&1 | grep "is in none of the lake's pools" >/dev/null; then
   ok "pools that do not name the machine: refused"
 else bad "pools that do not name the machine were not refused"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
@@ -254,7 +256,7 @@ export LAKE_DRIVES=4
 unset LAKE_DATA
 dc up -d rustfs >/dev/null 2>&1 || true
 sleep 5
-if dc logs rustfs 2>&1 | grep -qE "no drive 1|is not a disk of its own"; then
+if dc logs rustfs 2>&1 | grep -E "no drive 1|is not a disk of its own" >/dev/null; then
   ok "four drives with no disks under /data: refused"
 else bad "four drives with no disks under /data were not refused"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
