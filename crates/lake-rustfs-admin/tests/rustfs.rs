@@ -55,9 +55,9 @@ async fn info_is_asked_signed_with_the_keys_sent_and_its_drives_read() {
         head.contains(&format!("host: 127.0.0.1:{port}\r\n")),
         "{head}"
     );
-    assert!(head.contains("content-length: 0\r\n"), "{head}");
     assert!(head.contains("authorization: aws4-hmac-sha256 credential=qd-platform-admin/"));
-    assert!(head.contains("signedheaders=content-length;host;x-amz-content-sha256;x-amz-date"));
+    // The length is not signed: a gate drops `content-length: 0`.
+    assert!(head.contains("signedheaders=host;x-amz-content-sha256;x-amz-date"));
     assert!(!head.contains(SOURCE_SECRET), "the secret travelled");
 }
 
