@@ -48,7 +48,7 @@ pub const IMPLEMENTATION: &str = "lake-rustfs";
 
 /// Every route of the adapter for the lake `lake`, behind the caller check.
 pub fn router(lake: Arc<Rustfs>) -> Router {
-    Router::new()
+    file_events(Router::new())
         .route(&wire::paths::about(), get(about))
         .route(&wire::paths::health(), get(lake_health).fallback(unserved))
         .route(
@@ -90,16 +90,6 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
         .route(
             &wire::layers_tables_path("{name}"),
             get(crate::layers::tables_route).fallback(unserved),
-        )
-        .route(
-            crate::file_events::TARGET_PATH,
-            put(crate::file_events::put_target_route)
-                .delete(crate::file_events::delete_target_route)
-                .fallback(unserved),
-        )
-        .route(
-            crate::file_events::BUCKET_PATH,
-            put(crate::file_events::put_bucket_route).fallback(unserved),
         )
         .route(
             pool_wire::POOLS_STATE,
@@ -150,6 +140,21 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
         .fallback(unserved)
         .layer(middleware::from_fn(caller_check))
         .with_state(lake)
+}
+
+/// A files source's events (quality decision 0114, amendment of
+/// 2026-12-24): the lake's webhook target and a bucket's rules.
+fn file_events(r: Router<Arc<Rustfs>>) -> Router<Arc<Rustfs>> {
+    r.route(
+        crate::file_events::TARGET_PATH,
+        put(crate::file_events::put_target_route)
+            .delete(crate::file_events::delete_target_route)
+            .fallback(unserved),
+    )
+    .route(
+        crate::file_events::BUCKET_PATH,
+        put(crate::file_events::put_bucket_route).fallback(unserved),
+    )
 }
 
 async fn about() -> Json<wire::About> {
