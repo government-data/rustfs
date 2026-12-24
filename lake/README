@@ -1,0 +1,10 @@
+The lake's pools, written here by each lake machine's node agent (qd-node,
+core decision 0110): `pools`, the lake's pool list, rewritten in place and
+read by compose/rustfs-drives.sh, so that a new list does not recreate
+RustFS (its 1.1.0 hot reload takes it live).
+
+This folder is part of the package because compose.yml bind mounts it
+(./lake:/etc/qd/lake:ro) and the master's agent tells the core a role's
+files from what its services mount from the package: a mount the package
+does not hold leaves the role untold, and the lake machines are then handed
+no lake at all. Nothing but this note ships here.
