@@ -18,18 +18,32 @@
 # compose.yml), as RustFS refuses two drives on one disk; this script says
 # which one is not, before RustFS does.
 #
-# QD_LAKE_POOLS, from the core once the lake has more than one pool, is
-# every pool of the lake in order, the same on every node, space-separated,
-# each `<node>[,<node>…]:<drives of each node>` (`lake-1:4 lake-2:4
-# lake-3,lake-4:1`). The nodes of a pool of several are one name with
-# consecutive numbers (lake-3, lake-4), as RustFS names a pool by one
-# pattern (`https://lake-{3...4}:9000/data/1`; tools/verify/rustfs_pools.sh).
-# Then every drive is named by URL on RustFS's own port, which its peers
-# reach directly (QD_LAKE_PEER_BIND in compose.yml), and the nodes require
-# each other's machine certificate (RUSTFS_SERVER_MTLS_ENABLE, the CA
-# trusted and the certificate presented: rustfs-tls.sh). This machine must
-# be in one pool, with its LAKE_DRIVES. A pool is never taken out of the
-# list: RustFS refuses to start without one it formatted.
+# QD_LAKE_POOLS, from the core once the lake moved into pools (core
+# decision 0110), is every pool of the lake in order, the same on every
+# node, space-separated, each `<node>[,<node>…]:<drives of each node>`
+# (`lake-p1,lake-p2,lake-p3,lake-p4:1`). The nodes of a pool are one name
+# with consecutive numbers, as RustFS names a pool by one pattern
+# (`https://lake-p{1...4}:9000/data/1`). Every drive is named by URL on
+# RustFS's own port, which its peers reach directly (QD_LAKE_PEER_BIND in
+# compose.yml), and the nodes require each other's machine certificate
+# (RUSTFS_SERVER_MTLS_ENABLE, the CA trusted and the certificate
+# presented: rustfs-tls.sh). This machine must be in one pool, with its
+# LAKE_DRIVES; every pool has the same width (RustFS 1.1.0 refuses mixed
+# ones).
+#
+# The list is read from the file /etc/qd/lake/pools (the node agent's
+# `lake/pools` in the module's folder, rewritten in place) and, without
+# that file, from the environment. A file, so that a new list does not
+# recreate this container: RustFS 1.1.0 refuses to start a node whose list
+# differs from its peers' (but a strict prefix while they serve, which a
+# new pool's nodes wait in), so a pool joins, or leaves after its
+# decommission, by RustFS's pool maintenance and hot reload (the adapter's
+# `POST /pools/reload`, which the core asks), switching every running node
+# in place and rewriting the file RustFS reads its list from on a reload,
+# RUSTFS_CONFIG_FILE; this script writes that file at each start with the
+# list RustFS starts with. The node agent's file follows within a minute,
+# so a node restarted later starts with the lake's list
+# (tools/verify/rustfs_expand.sh).
 #
 # QD_LAKE_POOL_WAITING, from the core, names this machine's pool while not
 # every node of it is approved: RustFS does not start (a pool forms with
@@ -143,6 +157,11 @@ if [ -n "${QD_LAKE_POOL_WAITING:-}" ]; then
   exec sleep 2147483647
 fi
 
+POOLS_FILE=${QD_LAKE_POOLS_FILE:-/etc/qd/lake/pools}
+if [ -f "$POOLS_FILE" ]; then
+  QD_LAKE_POOLS=$(tr -s ' \t\n' '   ' <"$POOLS_FILE" | sed 's/^ *//; s/ *$//')
+fi
+
 if [ -n "${QD_LAKE_POOLS:-}" ]; then
   : "${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}"
   RUSTFS_VOLUMES=''
@@ -167,6 +186,13 @@ else
 fi
 export RUSTFS_VOLUMES
 echo "rustfs-drives: $DRIVES drive(s), RUSTFS_VOLUMES=$RUSTFS_VOLUMES" >&2
+# The file RustFS 1.1.0 reads its list from on a pool hot reload, and
+# rewrites when one commits (RUSTFS_CONFIG_FILE, in a tmpfs of uid 10001:
+# writable by RustFS, made again at each start).
+if [ -n "${RUSTFS_CONFIG_FILE:-}" ]; then
+  printf 'RUSTFS_VOLUMES="%s"\n' "$RUSTFS_VOLUMES" >"$RUSTFS_CONFIG_FILE" ||
+    fail "cannot write RustFS's configuration file $RUSTFS_CONFIG_FILE"
+fi
 
 # The console's sign-in with Government Data (quality-sdk decision 0009,
 # amendment of 2026-11-30): on with the core's issuer (QD_OIDC_ISSUER) and

@@ -56,9 +56,11 @@
 #     machine's renewal the one before passes only ten minutes (core
 #     decision 0066, point 14, amended 2026-12-11); Loki's and Mimir's
 #     uploads kept one connection open for hours and were refused;
-#   - `GET|HEAD /health`, RustFS's liveness, with a client certificate of
-#     the CA and no question to the core: the lake proxies' health checks,
-#     every few seconds against every node (core decision 0110);
+#   - `GET|HEAD /health`, RustFS's readiness (its /health/ready: 503
+#     while a node starts or waits in standby for a pool hot reload), with a client certificate of the CA and no question to
+#     the core: the lake proxies' health checks, every few seconds against
+#     every node (core decision 0110), so that no request goes to a node
+#     that would answer 503;
 #   - while the lake moves into pools (core decision 0110), on its own entry
 #     point `peer` (9100, plain HTTP on the module's `lake` network alone,
 #     where this gate is also `qd-move-source` and `qd-move-target`):
@@ -226,6 +228,7 @@ http:
       rule: "(Method(\`GET\`) || Method(\`HEAD\`)) && Path(\`/health\`)"
       priority: 100001
       tls: {}
+      middlewares: [ready]
       service: rustfs
       observability:
         accessLogs: false
@@ -241,6 +244,9 @@ http:
       service: otlp
 $(move_routers)
   middlewares:
+    ready:
+      replacePath:
+        path: /health/ready
     machine:
       passTLSClientCert:
         info:

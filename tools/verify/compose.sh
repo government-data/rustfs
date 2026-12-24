@@ -30,7 +30,16 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 P=qs-verify-lake
 W="$(mktemp -d)"
-export IMAGE_RUSTFS="${IMAGE_RUSTFS:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}"
+# The compose files from a copy every user reads: the services run as uid
+# 10001, and a checkout made under a umask of 027 or 077 hides them.
+mkdir -p "$W/src"
+tar -C "$root" -cf - compose.yml compose | tar -C "$W/src" -xf -
+# The node agent's lake/pools, empty for a lake without pools.
+mkdir -p "$W/src/lake"
+printf '\n' >"$W/src/lake/pools"
+chmod -R a+rX "$W/src"
+root="$W/src"
+export IMAGE_RUSTFS="${IMAGE_RUSTFS:-docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620}"
 export IMAGE_GATE="${IMAGE_GATE:-traefik:v3.7}"
 export IMAGE_ADMIN=traefik/whoami:v1.11
 HELPER=alpine:3.20
@@ -227,15 +236,17 @@ if dc up -d --wait --wait-timeout 120 rustfs >/dev/null 2>&1 &&
 else bad "a node of a pool taken out"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
 unset QD_LAKE_POOL_REMOVED
-# A node given pools that do not name it: refused.
-export QD_LAKE_POOLS="other-1:4 other-2:4"
+# A node given pools that do not name it (the node agent's lake/pools):
+# refused.
+printf 'other-1:4 other-2:4\n' >"$root/lake/pools"
 dc up -d rustfs >/dev/null 2>&1 || true
 sleep 5
 if dc logs rustfs 2>&1 | grep -q "is in none of the lake's pools"; then
   ok "pools that do not name the machine: refused"
 else bad "pools that do not name the machine were not refused"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
-unset QD_LAKE_POOLS QD_DRIVES_DIR QD_DRIVES
+printf '\n' >"$root/lake/pools"
+unset QD_DRIVES_DIR QD_DRIVES
 unmount
 
 # Four drives asked of /data with no disk of its own: refused.
