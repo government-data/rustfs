@@ -145,6 +145,10 @@ services:
     init: true
     entrypoint: ["/etc/qd/rustfs/drives.sh"]
     command: ["server", "--address", ":9000", "--console-enable"]
+    # RustFS's own shutdown deadlines (its workers 30 s, detached writes
+    # 30 s, the last metrics push 5 s) fit in a minute; Docker's 10 s would
+    # kill it in the middle of one.
+    stop_grace_period: 60s
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
@@ -173,6 +177,15 @@ services:
       RUSTFS_OBJECT_DATA_CACHE_MAX_BYTES: ${RUSTFS_OBJECT_DATA_CACHE_MAX_BYTES:-268435456}
       RUSTFS_OBJECT_DATA_CACHE_MAX_ENTRY_BYTES: ${RUSTFS_OBJECT_DATA_CACHE_MAX_ENTRY_BYTES:-10485760}
       RUSTFS_OBJECT_DATA_CACHE_TTL_SECS: ${RUSTFS_OBJECT_DATA_CACHE_TTL_SECS:-300}
+      # The used space RustFS reports, from the drive's file system (statfs)
+      # instead of a walk of every file: each drive is a disk of its own
+      # (rustfs-drives.sh refuses one that is not), holding only the lake.
+      # A walk runs every 10 to 30 minutes for seconds (throttled, it never
+      # finishes on the lake) and RustFS 1.1.0 waits 1 s for it at shutdown,
+      # then logs "Background service shutdown timed out" and exits with
+      # "[FATAL] … capacity shutdown exceeded its original deadline". A drive
+      # that is not its own mount is still walked.
+      RUSTFS_CAPACITY_USE_MOUNT_USAGE: "true"
       RUSTFS_TLS_PATH: /run/rustfs-tls
       RUSTFS_TLS_RELOAD_ENABLE: "1"
       RUSTFS_TLS_RELOAD_INTERVAL: "30"
@@ -182,7 +195,10 @@ services:
       RUSTFS_SERVER_MTLS_ENABLE: ${RUSTFS_MTLS:-1}
       # Its metrics, which it serves on no endpoint: pushed over OTLP every
       # 30 s to the gate, on the module's own networks, which passes them
-      # to the machine's OTLP receiver. No traces, no logs.
+      # to the machine's OTLP receiver. No traces, no logs. RustFS pushes
+      # once more as it stops, and logs ERROR "observability guard shutdown
+      # failed" when nothing answers in 5 s: the gate stops after it
+      # (depends_on below).
       RUSTFS_OBS_ENDPOINT: http://gate:4318
       RUSTFS_OBS_METRICS_EXPORT_ENABLED: ${RUSTFS_METRICS:-true}
       RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
@@ -232,6 +248,12 @@ services:
     ports:
       - "${QD_LAKE_PEER_BIND:-127.0.0.1}:9000:9000"
     networks: [lake, edge]
+    # Started after its gate, so stopped before it (`compose stop`/`down`, the
+    # node agent's role backup): its last metrics push still reaches it. The
+    # gate answers 502 for RustFS until RustFS listens.
+    depends_on:
+      gate:
+        condition: service_started
     healthcheck:
       # Its port answers, or it waits for its pool's other nodes. A pool's
       # node listens only once every node of the lake is up, which the
@@ -289,9 +311,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-    depends_on:
-      rustfs:
-        condition: service_healthy
 
   # The lake admin adapter. It keeps no data: its only files are the node
   # agent's, read-only; its admin user's keys are derived from the root keys.
