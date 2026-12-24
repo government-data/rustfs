@@ -27,7 +27,7 @@
 # Needs docker, curl 7.75 or later (--aws-sigv4), openssl and python3.
 set -u
 export LC_ALL=C
-IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620}
 TRINO_IMAGE=${TRINO_IMAGE:-trinodb/trino:484@sha256:2704eb53935af5e582d63d6033e9bf99d20c325e9b0e30b1016ef59a4773979f}
 P=qd-verify-layers
 MAINT_WAIT=${QD_VERIFY_MAINT_WAIT:-120}

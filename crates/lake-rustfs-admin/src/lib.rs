@@ -18,6 +18,7 @@ pub mod layers;
 pub mod move_wire;
 pub mod own_admin;
 pub mod policy;
+pub mod pool_reload;
 pub mod pool_wire;
 pub mod pools;
 pub mod rebalance;
