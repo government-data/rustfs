@@ -186,6 +186,11 @@ services:
       RUSTFS_OBS_METER_INTERVAL: "30"
       QD_RUSTFS_TLS_SOURCE: /run/qd-node
       QD_RUSTFS_TLS_CHECK_EVERY: ${QD_RUSTFS_TLS_CHECK_EVERY:-30}
+      # The master's internal name: the module that reads a files source's
+      # bucket is told of each object there at
+      # https://<it>/modules/<module>/… (the lake adapter makes the webhook;
+      # rustfs-drives.sh lists that origin for RustFS 1.1.0).
+      QD_CORE_NAME: ${QD_CORE_NAME:?set QD_CORE_NAME to the master's machine name}
       # The console's sign-in with Government Data: rustfs-drives.sh turns it on
       # with the issuer and the secret, and sets the URLs from the issuer.
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:-}
@@ -207,12 +212,14 @@ services:
       RUSTFS_IDENTITY_OPENID_EMAIL_CLAIM: email
       RUSTFS_IDENTITY_OPENID_USERNAME_CLAIM: email
     secrets: [oidc-people-secret]
-    # The provider's host is the master's, which the lake reaches on 443.
+    # The provider's host and the master's internal name (the file events'
+    # webhook) are the master's, which the lake reaches on 443.
     # The machine's own name is RustFS's loopback: a pool's node knows its
     # own drives so (tools/verify/rustfs_pools.sh); the other nodes' names
     # are the node agent's hosts.yml.
     extra_hosts:
       - "${QD_OIDC_HOST:-qd-oidc.invalid}:${QD_CORE_ADDR:?set QD_CORE_ADDR to the master's address}"
+      - "${QD_CORE_NAME:?set QD_CORE_NAME to the master's machine name}:${QD_CORE_ADDR:?set QD_CORE_ADDR to the master's address}"
       - "${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}:127.0.0.1"
     tmpfs:
       - /run/rustfs-tls:uid=10001,gid=10001,mode=0700
@@ -252,7 +259,8 @@ services:
       # An upload takes what it takes.
       QD_GATE_READ_TIMEOUT: 0s
     # The master, as the host names it: the gate asks its lake check there.
-    # RustFS and the adapter call nothing on the master. The host, on
+    # The adapter calls nothing on the master; RustFS its OIDC provider and
+    # the file events' webhook. The host, on
     # Docker's bridge: the machine's OTLP receiver.
     extra_hosts:
       - "host.docker.internal:host-gateway"

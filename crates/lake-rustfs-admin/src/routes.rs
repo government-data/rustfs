@@ -92,6 +92,16 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
             get(crate::layers::tables_route).fallback(unserved),
         )
         .route(
+            crate::file_events::TARGET_PATH,
+            put(crate::file_events::put_target_route)
+                .delete(crate::file_events::delete_target_route)
+                .fallback(unserved),
+        )
+        .route(
+            crate::file_events::BUCKET_PATH,
+            put(crate::file_events::put_bucket_route).fallback(unserved),
+        )
+        .route(
             pool_wire::POOLS_STATE,
             get(pools::state_route).fallback(unserved),
         )

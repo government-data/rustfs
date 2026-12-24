@@ -207,4 +207,31 @@ else
   echo "rustfs-drives: no OIDC issuer or client secret: the console's sign-in with Government Data is off" >&2
 fi
 
+# A files source's events (quality decision 0114, amendment of 2026-12-24):
+# the lake adapter makes RustFS's webhook target to the module on the
+# master (lake-rustfs-admin's file_events), which posts by the master's
+# internal name; RustFS 1.1.0 posts to a private address only for an
+# origin listed at its start (1.0.7 has no such list). What it could not
+# deliver waits in a queue on the lake's first drive, so it follows the
+# disk (DRBD) and stays a pool's node's own: `.qd-events` there (RustFS
+# lists no bucket of a name starting with a dot), linked as
+# /tmp/qd-events, the one path the target names whatever the drives.
+export RUSTFS_NOTIFY_ENABLE=true
+if [ -n "${QD_CORE_NAME:-}" ]; then
+  export RUSTFS_OUTBOUND_ALLOW_ORIGINS="${RUSTFS_OUTBOUND_ALLOW_ORIGINS:+$RUSTFS_OUTBOUND_ALLOW_ORIGINS,}https://$QD_CORE_NAME"
+fi
+FIRST=${RUSTFS_VOLUMES%% *}
+case "$FIRST" in
+  *'{'*) FIRST=${FIRST%%\{*}1 ;;
+esac
+case "$FIRST" in
+  http*://*) FIRST=/data/1 ;;
+esac
+if mkdir -p "$FIRST/.qd-events" 2>/dev/null; then
+  ln -sfn "$FIRST/.qd-events" /tmp/qd-events
+else
+  echo "rustfs-drives: no queue for the file events on $FIRST: events not delivered at once wait in memory only" >&2
+  mkdir -p /tmp/qd-events
+fi
+
 exec /etc/qd/rustfs/tls.sh "$@"

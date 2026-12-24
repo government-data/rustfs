@@ -26,9 +26,10 @@ pub const ACCESS_KEY: &str = "qd-lake-admin";
 /// it, make it, read its location and lifecycle (Settings → Lake's data
 /// buckets, quality decision 0114 amended 2026-12-22: never a data bucket's
 /// objects), and set its versioning and lifecycle (a layers bucket's,
-/// layers per bucket: versioned, no rule on current objects). One line, as `tools/verify/rustfs_stores.sh` reads
+/// layers per bucket: versioned, no rule on current objects), and read and
+/// set its event rules (a files source's events, 2026-12-24). One line, as `tools/verify/rustfs_stores.sh` reads
 /// it.
-pub const ADMIN_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*","arn:aws:s3:::qd-store-*","arn:aws:s3:::qd-store-*/*"]},{"Effect":"Allow","Action":["admin:*"],"Resource":["arn:aws:s3:::*"]},{"Effect":"Allow","Action":["s3:ListAllMyBuckets","s3:CreateBucket","s3:GetBucketLocation","s3:GetBucketLifecycle","s3:PutBucketLifecycle","s3:GetBucketVersioning","s3:PutBucketVersioning"],"Resource":["arn:aws:s3:::*"]}]}"#;
+pub const ADMIN_POLICY: &str = r#"{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::qd-lake","arn:aws:s3:::qd-lake/*","arn:aws:s3:::qd-store-*","arn:aws:s3:::qd-store-*/*"]},{"Effect":"Allow","Action":["admin:*"],"Resource":["arn:aws:s3:::*"]},{"Effect":"Allow","Action":["s3:ListAllMyBuckets","s3:CreateBucket","s3:GetBucketLocation","s3:GetBucketLifecycle","s3:PutBucketLifecycle","s3:GetBucketVersioning","s3:PutBucketVersioning","s3:GetBucketNotification","s3:PutBucketNotification"],"Resource":["arn:aws:s3:::*"]}]}"#;
 
 /// The own admin user's kind: its canned policy's name and text.
 pub const ADMIN: User = User {
