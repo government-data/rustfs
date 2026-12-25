@@ -17,7 +17,12 @@
 //!   brings no admin keys; not given, each call must bring them;
 //! - `QD_LAKE_ADMIN_CHECK_ADDR`: the gate's check of the backups path
 //!   (`0.0.0.0:9021`, plain HTTP on the lake's own network; `off` none):
-//!   the installation's revoked certificates ([`lake_rustfs_admin::revoked`]);
+//!   the installation's revoked certificates ([`lake_rustfs_admin::revoked`]),
+//!   and on the same port the console's sign-in start, whose state cookie
+//!   RustFS 1.1.0 drops ([`lake_rustfs_admin::oidc_state`]);
+//! - `QD_LAKE_ADMIN_OIDC_UPSTREAM`: RustFS's TLS port for that
+//!   (`rustfs:9000`, reached with the machine's certificate under
+//!   `QD_MACHINE_NAME`, as the gate reaches it);
 //! - `RUST_LOG`: the level (`info`). Lines are JSON; none holds a key, a
 //!   secret, a policy or a body.
 //!
@@ -65,15 +70,32 @@ async fn main() -> std::process::ExitCode {
     };
     let check = std::env::var("QD_LAKE_ADMIN_CHECK_ADDR").unwrap_or_else(|_| "0.0.0.0:9021".into());
     if check != "off" {
-        let Ok(check_addr) = check.parse() else {
+        let Ok(check_addr) = check.parse::<std::net::SocketAddr>() else {
             tracing::error!(%check, "QD_LAKE_ADMIN_CHECK_ADDR is not address:port");
             return std::process::ExitCode::FAILURE;
         };
         let list_dir = std::path::PathBuf::from(&dir);
+        let upstream = lake_rustfs_admin::oidc_state::Upstream {
+            address: std::env::var("QD_LAKE_ADMIN_OIDC_UPSTREAM")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "rustfs:9000".into()),
+            server_name: node.clone(),
+            certs: certs.clone(),
+        };
+        let router = lake_rustfs_admin::revoked::router(list_dir)
+            .merge(lake_rustfs_admin::oidc_state::router(upstream));
         tokio::spawn(async move {
-            tracing::info!(addr = %check_addr, "serving the backups path's check");
-            if let Err(e) = lake_rustfs_admin::revoked::serve(check_addr, list_dir, stopped()).await
-            {
+            tracing::info!(addr = %check_addr, "serving the backups path's check and the console's sign-in start");
+            let served = match tokio::net::TcpListener::bind(check_addr).await {
+                Ok(tcp) => {
+                    axum::serve(tcp, router)
+                        .with_graceful_shutdown(stopped())
+                        .await
+                }
+                Err(e) => Err(e),
+            };
+            if let Err(e) = served {
                 tracing::error!(error = %e, "the backups path's check");
             }
         });

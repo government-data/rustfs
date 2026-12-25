@@ -120,6 +120,9 @@ MOVE_PORT=${QD_GATE_PEER_PORT:-443}
 PEOPLE=${QD_GATE_PEOPLE_CLIENT:-lake-rustfs}
 BACKUPS=${QD_GATE_BACKUPS_BUCKET:-qd-store-core-backups}
 REVOKED=${QD_GATE_REVOKED_CHECK:-http://admin:9021/backups/check}
+# The console's sign-in start, through the adapter (RustFS 1.1.0 drops the
+# state cookie it sets: crates/lake-rustfs-admin/src/oidc_state.rs).
+OIDC=${QD_GATE_OIDC_UPSTREAM:-http://admin:9021}
 LIMIT=${QD_GATE_FAIL_LIMIT:-10}
 STALE=$DYN/stale
 PIDFILE=$DYN/watcher.pid
@@ -232,6 +235,25 @@ http:
       service: rustfs
       observability:
         accessLogs: false
+    # The console's sign-in with Government Data on RustFS 1.1.0, whose
+    # admin gateway drops every handler's Set-Cookie (rustfs/rustfs#10808,
+    # fixed on main by #10670, not released): the authorize request goes,
+    # after the same checks, to the adapter, which asks RustFS and adds the
+    # browser-binding state cookie RustFS built and lost (only when RustFS's
+    # answer has none); the callback clears it as RustFS would. Remove both
+    # once the pinned RustFS carries #10670.
+    oidc-authorize:
+      entryPoints: [lake]
+      rule: "Method(\`GET\`) && PathPrefix(\`/rustfs/admin/v3/oidc/authorize/\`)"
+      tls: {}
+      middlewares: [machine, people, ask]
+      service: oidc
+    oidc-callback:
+      entryPoints: [lake]
+      rule: "PathPrefix(\`/rustfs/admin/v3/oidc/callback/\`)"
+      tls: {}
+      middlewares: [machine, people, ask, oidc-clear]
+      service: rustfs
     console:
       entryPoints: [lake]
       rule: "PathPrefix(\`/rustfs/console\`)"
@@ -271,6 +293,10 @@ $(move_routers)
       headers:
         customRequestHeaders:
           X-Qd-People-Client: "$PEOPLE"
+    oidc-clear:
+      headers:
+        customResponseHeaders:
+          Set-Cookie: "rustfs_oidc_state=; Path=/rustfs/admin/v3/oidc/callback/default; Max-Age=0; HttpOnly; SameSite=Lax; Secure"
     revoked:
       forwardAuth:
         address: "$REVOKED"
@@ -292,6 +318,10 @@ $(move_routers)
         serversTransport: rustfs
         servers:
           - url: "$CONSOLE"
+    oidc:
+      loadBalancer:
+        servers:
+          - url: "$OIDC"
     otlp:
       loadBalancer:
         serversTransport: rustfs

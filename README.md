@@ -31,6 +31,22 @@ it.
 - `tools/verify/`: scripts that check the compose against Docker and RustFS,
   run by hand.
 
+## Workarounds to drop
+
+- **Console sign-in state cookie (RustFS 1.1.0).** RustFS 1.1.0's admin
+  gateway drops every handler's `Set-Cookie`, so the browser never gets the
+  `rustfs_oidc_state` cookie the OIDC authorize sets, and every console
+  sign-in fails at the callback ("OIDC login was not started by this
+  browser"). Upstream: issue rustfs/rustfs#10808, fixed on `main` by
+  rustfs/rustfs#10670 (78e86a8, 2026-12-19), in no release yet. Here the
+  gate sends `GET /rustfs/admin/v3/oidc/authorize/…` to the adapter
+  (`crates/lake-rustfs-admin/src/oidc_state.rs`, on its port 9021), which
+  asks RustFS and adds the cookie RustFS built (its state, path and
+  attributes) only when RustFS's answer has none; the gate's
+  `oidc-callback` router clears it (`oidc-clear`). Once the pinned RustFS
+  carries #10670, remove the `oidc-authorize`/`oidc-callback` routers and
+  `oidc-clear` from `compose/lake-gate.sh` and the adapter's `oidc_state`.
+
 ## Build
 
 Requires Rust 1.90 or newer.
