@@ -162,7 +162,7 @@ fn catalog_actions(grant: &LakeGrant) -> Vec<&'static str> {
             }
         }
     };
-    if grant.read != LakeRead::Nothing || commits {
+    if grant.read != LakeRead::Nothing || commits || !grant.drop_views_in.is_empty() {
         add(&CATALOG_READ);
     }
     if grant.make_namespaces {
@@ -174,7 +174,9 @@ fn catalog_actions(grant: &LakeGrant) -> Vec<&'static str> {
     if commits {
         add(&CATALOG_COMMIT);
     }
-    if !grant.drop_tables.is_empty() {
+    // A namespace's views dropped, then the namespace (a retired layers
+    // bucket's gold): the catalog's actions only, no object is touched.
+    if !grant.drop_tables.is_empty() || !grant.drop_views_in.is_empty() {
         add(&CATALOG_DROP);
     }
     catalog
