@@ -121,6 +121,25 @@ fn a_prefix_emptied_deletes_only_under_it() {
 }
 
 #[test]
+fn a_namespaces_views_dropped_touch_no_object() {
+    let grant = LakeGrant {
+        drop_views_in: vec!["quality_gold".into()],
+        ..LakeGrant::on(W)
+    };
+    let actions = &[
+        "admin:GetTableCatalog",
+        "admin:GetTableBucket",
+        "admin:GetTableNamespace",
+        "admin:GetTable",
+        "admin:GetTableMetadata",
+        "admin:GetTableMetadataLocation",
+        "admin:DeleteTable",
+        "admin:DeleteTableNamespace",
+    ];
+    assert_eq!(pairs(&grant), expect(&[(actions, BUCKET)]));
+}
+
+#[test]
 fn making_namespaces_allows_nothing_else() {
     let grant = LakeGrant {
         make_namespaces: true,
