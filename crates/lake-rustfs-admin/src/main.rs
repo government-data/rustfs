@@ -70,7 +70,7 @@ async fn main() -> std::process::ExitCode {
     };
     let check = std::env::var("QD_LAKE_ADMIN_CHECK_ADDR").unwrap_or_else(|_| "0.0.0.0:9021".into());
     if check != "off" {
-        let Ok(check_addr) = check.parse() else {
+        let Ok(check_addr) = check.parse::<std::net::SocketAddr>() else {
             tracing::error!(%check, "QD_LAKE_ADMIN_CHECK_ADDR is not address:port");
             return std::process::ExitCode::FAILURE;
         };
