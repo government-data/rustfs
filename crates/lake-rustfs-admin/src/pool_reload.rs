@@ -210,15 +210,7 @@ pub async fn reload(
         if active && !pending {
             // Left open by an earlier call whose change is done, or by a
             // person: closed without applying anything.
-            let _ = ask(
-                lake,
-                keys,
-                "POST",
-                EXIT,
-                Some(json!({"apply": false})),
-                "POST pools/maintenance/exit",
-            )
-            .await?;
+            close_unapplied(lake, keys).await?;
             tracing::info!("the lake's pool maintenance closed: the lake runs the pools asked");
         }
         return Ok(PoolsReloaded {
@@ -228,35 +220,10 @@ pub async fn reload(
     };
     let mode = change.mode();
     if active && status["mode"].as_str() != Some(mode) && !pending {
-        let _ = ask(
-            lake,
-            keys,
-            "POST",
-            EXIT,
-            Some(json!({"apply": false})),
-            "POST pools/maintenance/exit",
-        )
-        .await?;
+        close_unapplied(lake, keys).await?;
     }
     if !active || (status["mode"].as_str() != Some(mode) && !pending) {
-        let body =
-            json!({"mode": mode, "reason": format!("government-data: pools {}", target.join(" "))});
-        let entered = ask(
-            lake,
-            keys,
-            "POST",
-            ENTER,
-            Some(body),
-            "POST pools/maintenance/enter",
-        )
-        .await?;
-        if entered["active"].as_bool() != Some(true) {
-            return Err(Error::new(
-                ErrorCode::Lake,
-                "POST pools/maintenance/enter: not active after it",
-            ));
-        }
-        tracing::info!(mode, "the lake's pool maintenance entered");
+        enter(lake, keys, mode, target).await?;
     }
     let asked = json!({"mode": mode, "volumes": target});
     if !pending {
@@ -316,6 +283,48 @@ pub async fn reload(
         state: ReloadState::Waiting,
         detail: Some(detail),
     })
+}
+
+/// Closes an open pool maintenance without applying anything.
+async fn close_unapplied(lake: &Rustfs, keys: &Credentials) -> Result<(), Error> {
+    let _ = ask(
+        lake,
+        keys,
+        "POST",
+        EXIT,
+        Some(json!({"apply": false})),
+        "POST pools/maintenance/exit",
+    )
+    .await?;
+    Ok(())
+}
+
+/// Opens the pool maintenance for `mode`, towards `target`.
+async fn enter(
+    lake: &Rustfs,
+    keys: &Credentials,
+    mode: &str,
+    target: &[String],
+) -> Result<(), Error> {
+    let body =
+        json!({"mode": mode, "reason": format!("government-data: pools {}", target.join(" "))});
+    let entered = ask(
+        lake,
+        keys,
+        "POST",
+        ENTER,
+        Some(body),
+        "POST pools/maintenance/enter",
+    )
+    .await?;
+    if entered["active"].as_bool() != Some(true) {
+        return Err(Error::new(
+            ErrorCode::Lake,
+            "POST pools/maintenance/enter: not active after it",
+        ));
+    }
+    tracing::info!(mode, "the lake's pool maintenance entered");
+    Ok(())
 }
 
 /// The pools RustFS runs, in order, each its `cmdline`.
