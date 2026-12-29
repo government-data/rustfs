@@ -104,6 +104,42 @@ fn manifests_are_written_and_not_even_read_back() {
 }
 
 #[test]
+fn a_prefix_emptied_deletes_only_under_it() {
+    let grant = LakeGrant {
+        delete_objects_under: Some("quality/landing/entregas/".into()),
+        ..LakeGrant::read_only(W)
+    };
+    let p = pairs(&grant);
+    assert!(
+        p.contains(&(
+            "s3:DeleteObject".to_string(),
+            format!("arn:aws:s3:::{W}/quality/landing/entregas/*")
+        )),
+        "{p:?}"
+    );
+    assert_eq!(p.iter().filter(|(a, _)| a == "s3:DeleteObject").count(), 1);
+}
+
+#[test]
+fn a_namespaces_views_dropped_touch_no_object() {
+    let grant = LakeGrant {
+        drop_views_in: vec!["quality_gold".into()],
+        ..LakeGrant::on(W)
+    };
+    let actions = &[
+        "admin:GetTableCatalog",
+        "admin:GetTableBucket",
+        "admin:GetTableNamespace",
+        "admin:GetTable",
+        "admin:GetTableMetadata",
+        "admin:GetTableMetadataLocation",
+        "admin:DeleteTable",
+        "admin:DeleteTableNamespace",
+    ];
+    assert_eq!(pairs(&grant), expect(&[(actions, BUCKET)]));
+}
+
+#[test]
 fn making_namespaces_allows_nothing_else() {
     let grant = LakeGrant {
         make_namespaces: true,
@@ -227,4 +263,28 @@ fn a_grant_is_translated_alike_each_time_and_refused_when_unsafe() {
     climbing.write_tables[0].location = "tables/../other".into();
     let refused = session_policy(&climbing).unwrap_err();
     assert!(!refused.0.contains("Statement"), "{refused:?}");
+}
+
+#[test]
+fn a_read_under_a_prefix_gets_and_lists_there_alone() {
+    let grant = LakeGrant::read_under("files", "ventas/2026/");
+    let all = statements(&grant);
+    assert_eq!(all.len(), 3);
+    let text = session_policy(&grant).unwrap();
+    for absent in ["s3:PutObject", "s3:DeleteObject", "admin:", "qd-lake"] {
+        assert!(!text.contains(absent), "{absent}: {text}");
+    }
+    let get = &all[2];
+    assert_eq!(get["Action"], json!(["s3:GetObject"]));
+    assert_eq!(get["Resource"], json!(["arn:aws:s3:::files/ventas/2026/*"]));
+    let list = &all[1];
+    assert_eq!(list["Resource"], json!(["arn:aws:s3:::files"]));
+    assert_eq!(
+        list["Condition"]["StringLike"]["s3:prefix"],
+        json!(["ventas/2026/", "ventas/2026/*"])
+    );
+    // The whole bucket: no condition.
+    let whole = statements(&LakeGrant::read_under("files", ""));
+    assert!(whole[1].get("Condition").is_none());
+    assert_eq!(whole[2]["Resource"], json!(["arn:aws:s3:::files/*"]));
 }

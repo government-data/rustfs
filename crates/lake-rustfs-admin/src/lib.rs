@@ -11,11 +11,16 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 
 pub mod credentials;
+pub mod data_buckets;
+pub mod file_events;
 pub mod health;
 pub mod lake_move;
+pub mod layers;
 pub mod move_wire;
+pub mod oidc_state;
 pub mod own_admin;
 pub mod policy;
+pub mod pool_reload;
 pub mod pool_wire;
 pub mod pools;
 pub mod rebalance;

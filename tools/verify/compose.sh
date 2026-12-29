@@ -30,7 +30,16 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 P=qs-verify-lake
 W="$(mktemp -d)"
-export IMAGE_RUSTFS="${IMAGE_RUSTFS:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}"
+# The compose files from a copy every user reads: the services run as uid
+# 10001, and a checkout made under a umask of 027 or 077 hides them.
+mkdir -p "$W/src"
+tar -C "$root" -cf - compose.yml compose | tar -C "$W/src" -xf -
+# The node agent's lake/pools, empty for a lake without pools.
+mkdir -p "$W/src/lake"
+printf '\n' >"$W/src/lake/pools"
+chmod -R a+rX "$W/src"
+root="$W/src"
+export IMAGE_RUSTFS="${IMAGE_RUSTFS:-docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620}"
 export IMAGE_GATE="${IMAGE_GATE:-traefik:v3.7}"
 export IMAGE_ADMIN=traefik/whoami:v1.11
 HELPER=alpine:3.20
@@ -200,10 +209,12 @@ unset LAKE_DATA LAKE_DRIVES
 export QD_DRIVES_DIR="$W/drives" QD_DRIVES=4
 run_case "four drives of the node agent"
 # One of them alone: its drive is /data/1, not the directory above it.
+# (grep reads every line: `grep -q` would stop early, and with pipefail the
+# writer's SIGPIPE would fail a match once RustFS has logged a pipe's worth.)
 export QD_DRIVES=1
 dc up -d rustfs >/dev/null 2>&1 || true
 sleep 5
-if dc logs rustfs 2>&1 | grep -q "RUSTFS_VOLUMES=/data/1\$"; then
+if dc logs rustfs 2>&1 | grep "RUSTFS_VOLUMES=/data/1\$" >/dev/null; then
   ok "one drive of the node agent: RustFS on /data/1"
 else bad "one drive of the node agent is not /data/1"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
@@ -211,7 +222,7 @@ dc down -v >/dev/null 2>&1
 # container is healthy and says why.
 export QD_DRIVES=4 QD_LAKE_POOL_WAITING=more
 if dc up -d --wait --wait-timeout 120 rustfs >/dev/null 2>&1 &&
-  dc logs rustfs 2>&1 | grep -q "pool more, which waits" &&
+  dc logs rustfs 2>&1 | grep "pool more, which waits" >/dev/null &&
   ! dc exec -T rustfs nc -z 127.0.0.1 9000 2>/dev/null; then
   ok "a node waiting for its pool: healthy, RustFS not started"
 else bad "a node waiting for its pool"; dc logs rustfs | tail -5; fi
@@ -221,21 +232,23 @@ unset QD_LAKE_POOL_WAITING
 # does not start, the container is healthy and says so.
 export QD_LAKE_POOL_REMOVED=gone
 if dc up -d --wait --wait-timeout 120 rustfs >/dev/null 2>&1 &&
-  dc logs rustfs 2>&1 | grep -q "pool gone was decommissioned" &&
+  dc logs rustfs 2>&1 | grep "pool gone was decommissioned" >/dev/null &&
   ! dc exec -T rustfs nc -z 127.0.0.1 9000 2>/dev/null; then
   ok "a node of a pool taken out: healthy, RustFS not started"
 else bad "a node of a pool taken out"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
 unset QD_LAKE_POOL_REMOVED
-# A node given pools that do not name it: refused.
-export QD_LAKE_POOLS="other-1:4 other-2:4"
+# A node given pools that do not name it (the node agent's lake/pools):
+# refused.
+printf 'other-1:4 other-2:4\n' >"$root/lake/pools"
 dc up -d rustfs >/dev/null 2>&1 || true
 sleep 5
-if dc logs rustfs 2>&1 | grep -q "is in none of the lake's pools"; then
+if dc logs rustfs 2>&1 | grep "is in none of the lake's pools" >/dev/null; then
   ok "pools that do not name the machine: refused"
 else bad "pools that do not name the machine were not refused"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1
-unset QD_LAKE_POOLS QD_DRIVES_DIR QD_DRIVES
+printf '\n' >"$root/lake/pools"
+unset QD_DRIVES_DIR QD_DRIVES
 unmount
 
 # Four drives asked of /data with no disk of its own: refused.
@@ -243,7 +256,7 @@ export LAKE_DRIVES=4
 unset LAKE_DATA
 dc up -d rustfs >/dev/null 2>&1 || true
 sleep 5
-if dc logs rustfs 2>&1 | grep -qE "no drive 1|is not a disk of its own"; then
+if dc logs rustfs 2>&1 | grep -E "no drive 1|is not a disk of its own" >/dev/null; then
   ok "four drives with no disks under /data: refused"
 else bad "four drives with no disks under /data were not refused"; dc logs rustfs | tail -5; fi
 dc down -v >/dev/null 2>&1

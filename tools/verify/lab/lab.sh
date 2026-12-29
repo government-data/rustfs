@@ -96,11 +96,16 @@ node() {
   for x in "$@"; do a+=(--network-alias "$x"); done
   case "$v" in https://*) own=(--add-host "$n:127.0.0.1") ;; esac
   docker rm -f "$P-$n" >/dev/null 2>&1
+  # RustFS 1.1.0 rewrites its startup configuration file (RUSTFS_CONFIG_FILE)
+  # when a pool hot-reload commits: written here with the list it starts
+  # with, in a tmpfs of its own, as compose/rustfs-drives.sh does.
   docker run -d --name "$P-$n" --hostname "$n" --network "$P" "${a[@]}" "${own[@]}" \
     --memory "${QD_VERIFY_NODE_MEMORY:-700m}" --env-file "$D/root.env" -e "RUSTFS_VOLUMES=$v" \
     -e RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true -e RUSTFS_TLS_PATH=/tls -e RUSTFS_SERVER_MTLS_ENABLE=1 \
     -e RUSTFS_OBS_LOGGER_LEVEL=warn -v "$D/tls-$n:/tls:ro" -v "$P-d-$n:/data/1" \
-    "$IMAGE" server --address :9000 >/dev/null
+    -e RUSTFS_CONFIG_FILE=/run/rustfs-cfg/rustfs.env --tmpfs /run/rustfs-cfg:uid=10001,gid=10001,mode=0700 \
+    --entrypoint sh "$IMAGE" -c 'printf "RUSTFS_VOLUMES=\"%s\"\n" "$RUSTFS_VOLUMES" >"$RUSTFS_CONFIG_FILE"
+exec /etc/rustfs/entrypoint.sh server --address :9000' >/dev/null
 }
 
 stop() { for n in "$@"; do docker rm -f "$P-$n" >/dev/null 2>&1; done; }
@@ -140,7 +145,7 @@ http:
       loadBalancer:
         serversTransport: lake
         healthCheck:
-          path: /health
+          path: ${GATE_HEALTH:-/health}
           interval: 2s
           timeout: 2s
         servers:
@@ -206,7 +211,12 @@ machine() {
   chmod -R a+rX "$q"
   docker network create "$P-n-$n" >/dev/null 2>&1
   docker rm -f "$P-$n" "$P-$n-gate" "$P-$n-admin" >/dev/null 2>&1
-  [ -n "$pools" ] && extra=(--add-host "$n:127.0.0.1" -e "QD_LAKE_POOLS=$pools" -e QD_LAKE_PEER_BIND=0.0.0.0)
+  # The pools as the node agent hands them: its file lake/pools, which a
+  # running node does not read again (RustFS takes a new list live).
+  mkdir -p "$q/lake"
+  printf '%s\n' "$pools" >"$q/lake/pools"
+  chmod -R a+rX "$q/lake"
+  [ -n "$pools" ] && extra=(--add-host "$n:127.0.0.1" -e QD_LAKE_PEER_BIND=0.0.0.0)
   docker run -d --name "$P-$n" --hostname "$n" --network "$P-n-$n" --network-alias rustfs \
     --memory "${QD_VERIFY_NODE_MEMORY:-700m}" --init --env-file "$D/root.env" -e LAKE_DRIVES=1 \
     -e "QD_MACHINE_NAME=$n" -e RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true -e RUSTFS_TLS_PATH=/run/rustfs-tls \
@@ -214,6 +224,8 @@ machine() {
     -e RUSTFS_OBS_LOGGER_LEVEL=warn -e RUSTFS_OBS_LOG_DIRECTORY= -e RUSTFS_OBS_LOG_STDOUT_ENABLED=true \
     -e RUSTFS_OBS_METRICS_EXPORT_ENABLED=false "${extra[@]}" \
     --tmpfs /run/rustfs-tls:uid=10001,gid=10001,mode=0700 \
+    -e RUSTFS_CONFIG_FILE=/run/rustfs-cfg/rustfs.env --tmpfs /run/rustfs-cfg:uid=10001,gid=10001,mode=0700 \
+    -v "$q/lake:/etc/qd/lake:ro" \
     -v "$P-d-$n:/data/1" -v "$D/compose/rustfs-drives.sh:/etc/qd/rustfs/drives.sh:ro" \
     -v "$D/compose/rustfs-tls.sh:/etc/qd/rustfs/tls.sh:ro" -v "$q:/run/qd-node:ro" \
     --entrypoint /etc/qd/rustfs/drives.sh "$IMAGE" server --address :9000 >/dev/null

@@ -8,7 +8,7 @@
 #
 # Every image comes from the signed index, by digest: IMAGE_RUSTFS is the
 # RustFS mirrored into this module's ECR repository
-# (government-data/lake-rustfs/rustfs@sha256:69bd3c4d…c68c, RustFS 1.0.7),
+# (government-data/lake-rustfs/rustfs@sha256:2b7ab5b9…2620, RustFS 1.1.0),
 # IMAGE_GATE the Traefik mirrored beside it
 # (government-data/lake-rustfs/gate@sha256:24841fe2…344a0, Traefik v3.7.13) and
 # IMAGE_ADMIN the adapter this repository releases. Nothing is pulled from
@@ -93,7 +93,8 @@
 #                       (default: the volume rustfs-data, for one drive)
 #   QD_DRIVES, QD_DRIVES_DIR  the node agent's: the disks qd-join prepared
 #   QD_LAKE_POOLS, QD_LAKE_POOL_WAITING, QD_LAKE_POOL_REMOVED  the core's:
-#                       the lake's pools once it has more than one, this
+#                       the lake's pools once it has more than one (read
+#                       from the node agent's ./lake/pools, not passed), this
 #                       machine's pool while not all of its nodes are
 #                       approved, or once it was decommissioned and taken
 #                       out of the lake (compose/rustfs-drives.sh)
@@ -144,12 +145,19 @@ services:
     init: true
     entrypoint: ["/etc/qd/rustfs/drives.sh"]
     command: ["server", "--address", ":9000", "--console-enable"]
+    # RustFS's own shutdown deadlines (its workers 30 s, detached writes
+    # 30 s, the last metrics push 5 s) fit in a minute; Docker's 10 s would
+    # kill it in the middle of one.
+    stop_grace_period: 60s
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
       LAKE_DRIVES: ${LAKE_DRIVES:-${QD_DRIVES:-1}}
       QD_MACHINE_NAME: ${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}
-      QD_LAKE_POOLS: ${QD_LAKE_POOLS:-}
+      # The lake's pools are read from ./lake/pools (the node agent's file,
+      # rewritten in place), not from here: a new list must not recreate
+      # RustFS (compose/rustfs-drives.sh; RustFS 1.1.0's hot reload).
+      RUSTFS_CONFIG_FILE: /run/rustfs-cfg/rustfs.env
       QD_LAKE_POOL_WAITING: ${QD_LAKE_POOL_WAITING:-}
       QD_LAKE_POOL_REMOVED: ${QD_LAKE_POOL_REMOVED:-}
       # The node agent's: the lake's one disk is under DRBD (core decision
@@ -169,6 +177,15 @@ services:
       RUSTFS_OBJECT_DATA_CACHE_MAX_BYTES: ${RUSTFS_OBJECT_DATA_CACHE_MAX_BYTES:-268435456}
       RUSTFS_OBJECT_DATA_CACHE_MAX_ENTRY_BYTES: ${RUSTFS_OBJECT_DATA_CACHE_MAX_ENTRY_BYTES:-10485760}
       RUSTFS_OBJECT_DATA_CACHE_TTL_SECS: ${RUSTFS_OBJECT_DATA_CACHE_TTL_SECS:-300}
+      # The used space RustFS reports, from the drive's file system (statfs)
+      # instead of a walk of every file: each drive is a disk of its own
+      # (rustfs-drives.sh refuses one that is not), holding only the lake.
+      # A walk runs every 10 to 30 minutes for seconds (throttled, it never
+      # finishes on the lake) and RustFS 1.1.0 waits 1 s for it at shutdown,
+      # then logs "Background service shutdown timed out" and exits with
+      # "[FATAL] … capacity shutdown exceeded its original deadline". A drive
+      # that is not its own mount is still walked.
+      RUSTFS_CAPACITY_USE_MOUNT_USAGE: "true"
       RUSTFS_TLS_PATH: /run/rustfs-tls
       RUSTFS_TLS_RELOAD_ENABLE: "1"
       RUSTFS_TLS_RELOAD_INTERVAL: "30"
@@ -178,7 +195,10 @@ services:
       RUSTFS_SERVER_MTLS_ENABLE: ${RUSTFS_MTLS:-1}
       # Its metrics, which it serves on no endpoint: pushed over OTLP every
       # 30 s to the gate, on the module's own networks, which passes them
-      # to the machine's OTLP receiver. No traces, no logs.
+      # to the machine's OTLP receiver. No traces, no logs. RustFS pushes
+      # once more as it stops, and logs ERROR "observability guard shutdown
+      # failed" when nothing answers in 5 s: the gate stops after it
+      # (depends_on below).
       RUSTFS_OBS_ENDPOINT: http://gate:4318
       RUSTFS_OBS_METRICS_EXPORT_ENABLED: ${RUSTFS_METRICS:-true}
       RUSTFS_OBS_TRACES_EXPORT_ENABLED: "false"
@@ -186,6 +206,11 @@ services:
       RUSTFS_OBS_METER_INTERVAL: "30"
       QD_RUSTFS_TLS_SOURCE: /run/qd-node
       QD_RUSTFS_TLS_CHECK_EVERY: ${QD_RUSTFS_TLS_CHECK_EVERY:-30}
+      # The master's internal name: the module that reads a files source's
+      # bucket is told of each object there at
+      # https://<it>/modules/<module>/… (the lake adapter makes the webhook;
+      # rustfs-drives.sh lists that origin for RustFS 1.1.0).
+      QD_CORE_NAME: ${QD_CORE_NAME:?set QD_CORE_NAME to the master's machine name}
       # The console's sign-in with Government Data: rustfs-drives.sh turns it on
       # with the issuer and the secret, and sets the URLs from the issuer.
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:-}
@@ -207,17 +232,21 @@ services:
       RUSTFS_IDENTITY_OPENID_EMAIL_CLAIM: email
       RUSTFS_IDENTITY_OPENID_USERNAME_CLAIM: email
     secrets: [oidc-people-secret]
-    # The provider's host is the master's, which the lake reaches on 443.
+    # The provider's host and the master's internal name (the file events'
+    # webhook) are the master's, which the lake reaches on 443.
     # The machine's own name is RustFS's loopback: a pool's node knows its
-    # own drives so (tools/verify/rustfs_pools.sh); the other nodes' names
+    # own drives so (tools/verify/rustfs_expand.sh); the other nodes' names
     # are the node agent's hosts.yml.
     extra_hosts:
       - "${QD_OIDC_HOST:-qd-oidc.invalid}:${QD_CORE_ADDR:?set QD_CORE_ADDR to the master's address}"
+      - "${QD_CORE_NAME:?set QD_CORE_NAME to the master's machine name}:${QD_CORE_ADDR:?set QD_CORE_ADDR to the master's address}"
       - "${QD_MACHINE_NAME:?set QD_MACHINE_NAME to the lake machine's name}:127.0.0.1"
     tmpfs:
       - /run/rustfs-tls:uid=10001,gid=10001,mode=0700
+      - /run/rustfs-cfg:uid=10001,gid=10001,mode=0700
     volumes:
       - ${LAKE_DATA:-${QD_DRIVES_DIR:-rustfs-data}}:/data
+      - ./lake:/etc/qd/lake:ro
       - ./compose/rustfs-drives.sh:/etc/qd/rustfs/drives.sh:ro
       - ./compose/rustfs-tls.sh:/etc/qd/rustfs/tls.sh:ro
       - ${QD_MACHINE_DIR:?set QD_MACHINE_DIR to the node agent's directory}:/run/qd-node:ro
@@ -226,6 +255,12 @@ services:
     ports:
       - "${QD_LAKE_PEER_BIND:-127.0.0.1}:9000:9000"
     networks: [lake, edge]
+    # Started after its gate, so stopped before it (`compose stop`/`down`, the
+    # node agent's role backup): its last metrics push still reaches it. The
+    # gate answers 502 for RustFS until RustFS listens.
+    depends_on:
+      gate:
+        condition: service_started
     healthcheck:
       # Its port answers, or it waits for its pool's other nodes. A pool's
       # node listens only once every node of the lake is up, which the
@@ -252,7 +287,8 @@ services:
       # An upload takes what it takes.
       QD_GATE_READ_TIMEOUT: 0s
     # The master, as the host names it: the gate asks its lake check there.
-    # RustFS and the adapter call nothing on the master. The host, on
+    # The adapter calls nothing on the master; RustFS its OIDC provider and
+    # the file events' webhook. The host, on
     # Docker's bridge: the machine's OTLP receiver.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -283,9 +319,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-    depends_on:
-      rustfs:
-        condition: service_healthy
 
   # The lake admin adapter. It keeps no data: its only files are the node
   # agent's, read-only; its admin user's keys are derived from the root keys.

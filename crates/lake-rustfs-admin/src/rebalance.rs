@@ -5,7 +5,9 @@
 //! objects from the pools above the lake's mean free share until each
 //! reaches it, with no error to clients; a stop leaves what moved where it
 //! went. A start on pools already even still moves a few objects back and
-//! forth: the core asks only above its threshold.
+//! forth: the core asks only above its threshold. Again with RustFS 1.1.0
+//! (the same script): completed with no client error; RustFS refuses a
+//! start (409) while its pool maintenance is open (a pool reload).
 
 use std::sync::Arc;
 

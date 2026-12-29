@@ -101,7 +101,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 [[package]]
 name = "application"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "async-trait",
  "auth-gateway",
@@ -245,7 +245,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 [[package]]
 name = "auth-gateway"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "async-trait",
  "axum",
@@ -254,6 +254,7 @@ dependencies = [
  "domain",
  "http-kit",
  "iam",
+ "logging",
  "serde",
  "serde_json",
  "texts",
@@ -617,7 +618,7 @@ checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 [[package]]
 name = "contracts"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "async-trait",
  "axum",
@@ -939,7 +940,7 @@ dependencies = [
 [[package]]
 name = "domain"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "async-trait",
  "sha2",
@@ -1465,7 +1466,7 @@ dependencies = [
 [[package]]
 name = "http-kit"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "axum",
  "prometheus-client",
@@ -1603,7 +1604,7 @@ dependencies = [
 [[package]]
 name = "iam"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "serde",
 ]
@@ -1767,7 +1768,7 @@ dependencies = [
 [[package]]
 name = "infrastructure"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "aes-gcm",
  "application",
@@ -1783,11 +1784,14 @@ dependencies = [
  "jsonschema",
  "ldap3",
  "lettre",
+ "logging",
  "platform",
  "rcgen",
  "reqwest",
  "ring",
  "roxmltree",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2",
@@ -1898,7 +1902,7 @@ dependencies = [
 [[package]]
 name = "lake-contract"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "application",
  "chrono",
@@ -1910,7 +1914,7 @@ dependencies = [
 
 [[package]]
 name = "lake-rustfs-admin"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "axum",
  "chrono",
@@ -1918,6 +1922,7 @@ dependencies = [
  "hmac",
  "lake-contract",
  "module-manifest",
+ "proptest",
  "reqwest",
  "roxmltree",
  "rustls",
@@ -2065,6 +2070,18 @@ name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+
+[[package]]
+name = "logging"
+version = "0.1.0"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
+dependencies = [
+ "chrono",
+ "prometheus-client",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "lru-slab"
@@ -2478,13 +2495,12 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "platform"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "async-trait",
  "chrono",
  "iam",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -2558,6 +2574,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "proptest"
+version = "1.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
+dependencies = [
+ "bitflags",
+ "chacha20",
+ "core_detect",
+ "num-traits",
+ "rand 0.10.2",
+ "rand_xorshift",
+ "regex-syntax",
+ "unarray",
 ]
 
 [[package]]
@@ -2756,6 +2788,15 @@ name = "rand_pcg"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "caa0f4137e1c0a72f4c651489402276c8e8e1cf081f3b0ba156d2cbeef09e86a"
+dependencies = [
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "rand_xorshift"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60aa6af80be32871323012e02e6e65f8a7cc7890931ae421d217ad8fe0df2ccf"
 dependencies = [
  "rand_core 0.10.1",
 ]
@@ -3039,7 +3080,7 @@ dependencies = [
 [[package]]
 name = "schedule-core"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -3304,7 +3345,7 @@ dependencies = [
 [[package]]
 name = "sigv4"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "chrono",
  "hmac",
@@ -3744,7 +3785,7 @@ dependencies = [
 [[package]]
 name = "testkit"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "application",
  "async-trait",
@@ -3765,7 +3806,7 @@ dependencies = [
 [[package]]
 name = "texts"
 version = "0.1.0"
-source = "git+https://github.com/government-data/core?rev=c686a64b183f98a8ced3cc23466b97fc49cb8a9c#c686a64b183f98a8ced3cc23466b97fc49cb8a9c"
+source = "git+https://github.com/government-data/core?rev=32fea04d5bb9d513d2904397d3628db370252cab#32fea04d5bb9d513d2904397d3628db370252cab"
 dependencies = [
  "serde_json",
  "tokio",
@@ -4092,6 +4133,12 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "unarray"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 
 [[package]]
 name = "unicode-bidi"

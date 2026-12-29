@@ -29,8 +29,8 @@ use contracts::LakeGrant;
 use crate::rustfs::Rustfs;
 use crate::tls::Peer;
 use crate::{
-    credentials, health, lake_move, move_wire, own_admin, policy, pool_wire, pools, rebalance,
-    replication, store, warehouse,
+    credentials, data_buckets, health, lake_move, move_wire, own_admin, policy, pool_wire, pools,
+    rebalance, replication, store, warehouse,
 };
 
 /// The replica's root keys, for `PUT /warehouses/{name}/replication`
@@ -48,7 +48,7 @@ pub const IMPLEMENTATION: &str = "lake-rustfs";
 
 /// Every route of the adapter for the lake `lake`, behind the caller check.
 pub fn router(lake: Arc<Rustfs>) -> Router {
-    Router::new()
+    file_events(Router::new())
         .route(&wire::paths::about(), get(about))
         .route(&wire::paths::health(), get(lake_health).fallback(unserved))
         .route(
@@ -72,6 +72,25 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
             &wire::paths::store("{bucket}"),
             put(ensure_store).fallback(unserved),
         )
+        .route(&wire::buckets_path(), get(buckets).fallback(unserved))
+        .route(
+            &wire::bucket_path("{name}"),
+            put(make_bucket).fallback(unserved),
+        )
+        .route(
+            &wire::data_buckets_path(),
+            put(set_data_buckets).fallback(unserved),
+        )
+        .route(
+            &wire::layers_path("{name}"),
+            put(crate::layers::apply_route)
+                .delete(crate::layers::remove_route)
+                .fallback(unserved),
+        )
+        .route(
+            &wire::layers_tables_path("{name}"),
+            get(crate::layers::tables_route).fallback(unserved),
+        )
         .route(
             pool_wire::POOLS_STATE,
             get(pools::state_route).fallback(unserved),
@@ -83,6 +102,10 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
         .route(
             pool_wire::POOL_DECOMMISSION_CANCEL,
             post(pools::cancel_route).fallback(unserved),
+        )
+        .route(
+            pool_wire::POOLS_RELOAD,
+            post(crate::pool_reload::reload_route).fallback(unserved),
         )
         .route(
             move_wire::MOVE_INVENTORY,
@@ -117,6 +140,21 @@ pub fn router(lake: Arc<Rustfs>) -> Router {
         .fallback(unserved)
         .layer(middleware::from_fn(caller_check))
         .with_state(lake)
+}
+
+/// A files source's events (quality decision 0114, amendment of
+/// 2026-12-24): the lake's webhook target and a bucket's rules.
+fn file_events(r: Router<Arc<Rustfs>>) -> Router<Arc<Rustfs>> {
+    r.route(
+        crate::file_events::TARGET_PATH,
+        put(crate::file_events::put_target_route)
+            .delete(crate::file_events::delete_target_route)
+            .fallback(unserved),
+    )
+    .route(
+        crate::file_events::BUCKET_PATH,
+        put(crate::file_events::put_bucket_route).fallback(unserved),
+    )
 }
 
 async fn about() -> Json<wire::About> {
@@ -167,7 +205,7 @@ pub(crate) async fn admin(
 /// 502/503/504: on a DRBD lake RustFS waits until its machine holds the
 /// lake, a minute or two after the machine is approved), so the core and
 /// the agent ask again; `lake` for any answer RustFS itself gave.
-fn not_serving_or_lake(detail: &str) -> ErrorCode {
+pub(crate) fn not_serving_or_lake(detail: &str) -> ErrorCode {
     let status = detail
         .strip_prefix("HTTP ")
         .and_then(|rest| rest.split_whitespace().next())
@@ -366,6 +404,80 @@ async fn ensure_store_user(
         Error::new(ErrorCode::Lake, message)
     })?;
     Ok(Json(request.held))
+}
+
+/// Every bucket of the lake, a bucket's lifecycle with it when it is not
+/// internal; changes nothing.
+async fn buckets(
+    State(lake): State<Arc<Rustfs>>,
+    map: HeaderMap,
+) -> Result<Json<wire::Buckets>, Error> {
+    let what = "GET buckets";
+    let keys = admin(&lake, &map, what).await?;
+    data_buckets::list(&lake, &keys)
+        .await
+        .map(Json)
+        .map_err(|e| Error::new(not_serving_or_lake(&e), format!("{what}: {e}")))
+}
+
+/// A bucket made unless it is there (a data bucket's, never an internal
+/// one): `201` made, else `200`.
+async fn make_bucket(
+    State(lake): State<Arc<Rustfs>>,
+    Path(name): Path<String>,
+    map: HeaderMap,
+) -> Result<Response, Error> {
+    let what = format!("PUT buckets/{name}");
+    if !data_buckets::may_be_data(&name) {
+        let message = format!("{what}: not a bucket that may hold data");
+        return Err(Error::new(ErrorCode::Invalid, message));
+    }
+    let keys = admin(&lake, &map, &what).await?;
+    let made = data_buckets::make(&lake, &name, &keys)
+        .await
+        .map_err(|e| Error::new(not_serving_or_lake(&e), format!("{what}: {e}")))?;
+    let status = if made {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(wire::BucketMade { made })).into_response())
+}
+
+/// The data buckets the STS issuer's ceiling reads, written again; an
+/// internal bucket asked is refused, nothing changed.
+async fn set_data_buckets(
+    State(lake): State<Arc<Rustfs>>,
+    map: HeaderMap,
+    bytes: Bytes,
+) -> Result<Json<wire::DataBuckets>, Error> {
+    let what = "PUT data-buckets";
+    let asked: wire::DataBuckets = body(&bytes, what)?;
+    if let Some(bad) = asked.buckets.iter().find(|b| !data_buckets::may_be_data(b)) {
+        let message = format!("{what}: {bad} may not hold data");
+        return Err(Error::new(ErrorCode::Invalid, message));
+    }
+    if let Some(bad) = asked
+        .layers
+        .iter()
+        .find(|b| !crate::layers::may_hold_layers(b) || !asked.buckets.contains(b))
+    {
+        let message = format!("{what}: {bad} may not hold layers");
+        return Err(Error::new(ErrorCode::Invalid, message));
+    }
+    let keys = admin(&lake, &map, what).await?;
+    data_buckets::apply(&lake, &asked.buckets, &asked.layers, &keys)
+        .await
+        .map_err(|failed| {
+            let message = format!("{what}: {}: {}", failed.step, failed.detail);
+            Error::new(not_serving_or_lake(&failed.detail), message)
+        })?;
+    tracing::info!(
+        buckets = asked.buckets.len(),
+        layers = asked.layers.len(),
+        "the STS issuer reads the data buckets"
+    );
+    Ok(Json(asked))
 }
 
 fn store_checked(bucket: &str, what: &str) -> Result<(), Error> {

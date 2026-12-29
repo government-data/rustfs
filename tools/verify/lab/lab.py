@@ -6,6 +6,7 @@ nodes require. Commands (python3 /w/lab.py CMD ARGS…):
 
   ready NODE SECS                  until ListBuckets answers 200
   admin NODE METHOD PATH [JSON]    a signed admin call: status and body (short)
+  field NODE METHOD PATH JSON KEY… a signed admin call: status and those JSON fields
   put NODE BUCKET PREFIX N [SIZE]  N objects, their hashes kept in /tmp/sums-PREFIX
   check NODE BUCKET PREFIX         how many of PREFIX read back intact
   setup NODE                       the source lake as a lake-rustfs lake has it
@@ -90,6 +91,27 @@ def ready(node, secs):
 def admin(node, method, path, body=""):
     r = call(node, method, path, json.loads(body) if body else b"")
     print(r.status_code, r.text[:600])
+
+
+def field(node, method, path, body="", *keys):
+    """A signed admin call; prints the status and, for each KEY (a.b for
+    nested), its JSON value, or the whole body when none is given."""
+    r = call(node, method, path, json.loads(body) if body else b"", timeout=400)
+    try:
+        doc = r.json()
+    except ValueError:
+        print(r.status_code, r.text[:600])
+        return
+    if not keys:
+        print(r.status_code, json.dumps(doc)[:4000])
+        return
+    out = {}
+    for k in keys:
+        v = doc
+        for part in k.split("."):
+            v = v.get(part) if isinstance(v, dict) else None
+        out[k] = v
+    print(r.status_code, json.dumps(out))
 
 
 def put(node, bucket, prefix, n, size=65536):
@@ -315,7 +337,7 @@ def move(src, dst):
 
 
 def probe(gate, secs, out):
-    c = s3(f"http://{gate}:9000", retries=1, read=30)
+    c = s3(gate if "://" in gate else f"http://{gate}:9000", retries=1, read=30)
     end = time.time() + float(secs)
     n = 0
     with open(out, "a") as f:
@@ -383,6 +405,6 @@ def usage(node):
 
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:]
-    {"ready": ready, "admin": admin, "put": put, "check": check, "setup": setup, "tables": tables,
+    {"ready": ready, "admin": admin, "field": field, "put": put, "check": check, "setup": setup, "tables": tables,
      "commit": commit, "locations": locations, "inventory": inventory, "move": move, "probe": probe,
      "psum": psum, "usage": usage, "snapshot": snapshot, "resettle": resettle, "adapter": adapter, "new": new_objects}[cmd](*args)

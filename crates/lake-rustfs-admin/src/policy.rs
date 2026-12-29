@@ -84,6 +84,13 @@ pub fn session_policy(grant: &LakeGrant) -> Result<String, Invalid> {
         let under = format!("{bucket}/{}/*", prefix.trim_end_matches('/'));
         statements.push(allow(&["s3:PutObject"], &[under]));
     }
+    if let Some(prefix) = &grant.delete_objects_under {
+        let under = format!("{bucket}/{}/*", prefix.trim_end_matches('/'));
+        statements.push(allow(&["s3:DeleteObject"], &[under]));
+    }
+    if let Some(prefix) = &grant.read_objects_under {
+        statements.extend(read_under(&bucket, prefix));
+    }
 
     let catalog = catalog_actions(grant);
     if !catalog.is_empty() {
@@ -126,6 +133,23 @@ fn reading(grant: &LakeGrant, bucket: &str, all: &[String]) -> Vec<Value> {
     statements
 }
 
+/// Reading a data bucket's objects under `prefix` (quality decision 0114,
+/// amendment of 2026-12-22): its objects there got, the bucket listed only
+/// under it (`s3:prefix`), its location asked; nothing written.
+fn read_under(bucket: &str, prefix: &str) -> Vec<Value> {
+    let objects = format!("{bucket}/{prefix}*");
+    let mut list = allow(&["s3:ListBucket"], &[bucket.to_string()]);
+    if !prefix.is_empty() {
+        list["Condition"] =
+            json!({ "StringLike": { "s3:prefix": [prefix, format!("{prefix}*")] } });
+    }
+    vec![
+        allow(&["s3:GetBucketLocation"], &[bucket.to_string()]),
+        list,
+        allow(&["s3:GetObject"], &[objects]),
+    ]
+}
+
 /// The catalog's actions a grant needs, each once, in a fixed order.
 fn catalog_actions(grant: &LakeGrant) -> Vec<&'static str> {
     let creates = !grant.create_tables_in.is_empty();
@@ -138,7 +162,7 @@ fn catalog_actions(grant: &LakeGrant) -> Vec<&'static str> {
             }
         }
     };
-    if grant.read != LakeRead::Nothing || commits {
+    if grant.read != LakeRead::Nothing || commits || !grant.drop_views_in.is_empty() {
         add(&CATALOG_READ);
     }
     if grant.make_namespaces {
@@ -150,7 +174,9 @@ fn catalog_actions(grant: &LakeGrant) -> Vec<&'static str> {
     if commits {
         add(&CATALOG_COMMIT);
     }
-    if !grant.drop_tables.is_empty() {
+    // A namespace's views dropped, then the namespace (a retired layers
+    // bucket's gold): the catalog's actions only, no object is touched.
+    if !grant.drop_tables.is_empty() || !grant.drop_views_in.is_empty() {
         add(&CATALOG_DROP);
     }
     catalog

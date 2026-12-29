@@ -16,10 +16,10 @@ repository = "https://github.com/government-data/rustfs"
 # `module-testkit`. The pin moves only in a pull request of its own.
 # `contracts` (the lake-admin/1 wire types) and `sigv4` at run time;
 # `lake-contract` (the contract suite) and `testkit` (a test CA) in tests.
-contracts = { git = "https://github.com/government-data/core", rev = "c686a64b183f98a8ced3cc23466b97fc49cb8a9c" }
-sigv4 = { git = "https://github.com/government-data/core", rev = "c686a64b183f98a8ced3cc23466b97fc49cb8a9c" }
-lake-contract = { git = "https://github.com/government-data/core", rev = "c686a64b183f98a8ced3cc23466b97fc49cb8a9c" }
-testkit = { git = "https://github.com/government-data/core", rev = "c686a64b183f98a8ced3cc23466b97fc49cb8a9c" }
+contracts = { git = "https://github.com/government-data/core", rev = "32fea04d5bb9d513d2904397d3628db370252cab" }
+sigv4 = { git = "https://github.com/government-data/core", rev = "32fea04d5bb9d513d2904397d3628db370252cab" }
+lake-contract = { git = "https://github.com/government-data/core", rev = "32fea04d5bb9d513d2904397d3628db370252cab" }
+testkit = { git = "https://github.com/government-data/core", rev = "32fea04d5bb9d513d2904397d3628db370252cab" }
 # The module's manifest model, to check module.yaml in tests.
 module-manifest = { git = "https://github.com/government-data/sdk", rev = "3a69e079a993fad0aa2557aed02d6db6d14df9ea" }
 
@@ -38,6 +38,7 @@ roxmltree = "0.21"
 hmac = "0.12"
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
